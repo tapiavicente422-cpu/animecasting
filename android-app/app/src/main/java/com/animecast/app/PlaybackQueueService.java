@@ -273,7 +273,7 @@ public class PlaybackQueueService extends Service {
         Matcher m = Pattern.compile("(?i)pixeldrain\\.(?:com|dev)/u/([A-Za-z0-9]+)").matcher(embedUrl);
         if (!m.find()) return null;
         String direct = "https://pixeldrain.com/api/file/" + m.group(1) + "?download";
-        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode);
+        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode, "https://pixeldrain.com/");
     }
 
     private ResolvedMedia resolveMp4Upload(String embedUrl, int episode) {
@@ -284,7 +284,7 @@ public class PlaybackQueueService extends Service {
             "(?i)<source\\s+[^>]*\\bsrc\\s*=\\s*[\"'](https?://[^\"']+\\.mp4(?:[?#][^\"']*)?)[\"']"
         );
         if (direct == null) return null;
-        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode);
+        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode, embedUrl);
     }
 
     private ResolvedMedia resolveYourUpload(String embedUrl, int episode) {
@@ -295,7 +295,7 @@ public class PlaybackQueueService extends Service {
             "(?i)<meta\\s+[^>]*property=[\"']og:video[\"'][^>]*content=[\"'](https?://[^\"']+)[\"']"
         );
         if (direct == null) return null;
-        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode);
+        return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode, embedUrl);
     }
 
     private boolean isDirectMediaReachable(ResolvedMedia media) {
@@ -307,12 +307,13 @@ public class PlaybackQueueService extends Service {
             connection.setConnectTimeout(7000);
             connection.setReadTimeout(7000);
             connection.setRequestProperty("Range", "bytes=0-31");
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Roku; AnimeCast)");
+            if (media.referer != null && !media.referer.isEmpty()) connection.setRequestProperty("Referer", media.referer);
             connection.setRequestProperty("Accept",
                 "hls".equalsIgnoreCase(media.format)
                     ? "application/vnd.apple.mpegurl,application/x-mpegURL,*/*"
                     : "video/mp4,application/octet-stream,*/*");
-            // No se envía Referer: Roku Media Assistant tampoco permite configurar
-            // ese encabezado, por lo que una fuente que lo exige no servirá en la TV.
+            // Comprueba la fuente usando las mismas cabeceras que recibirá el Roku.
             int code = connection.getResponseCode();
             if (code != 200 && code != 206) {
                 Log.w(TAG, "Fuente rechazada por el servidor: HTTP " + code + " · " + media.url);
@@ -388,6 +389,7 @@ public class PlaybackQueueService extends Service {
         query.append("mediaUrl=").append(enc(media.url));
         query.append("&streamFormat=").append(enc(media.format));
         query.append("&videoName=").append(enc(media.name));
+        if (media.referer != null && !media.referer.isEmpty()) query.append("&httpReferer=").append(enc(media.referer));
         String response = request("POST", "/launch/dev?" + query, "");
         return response != null;
     }
@@ -549,8 +551,9 @@ public class PlaybackQueueService extends Service {
         final String url;
         final String format;
         final String name;
-        ResolvedMedia(String url, String format, String name) {
-            this.url = url; this.format = format; this.name = name;
+        final String referer;
+        ResolvedMedia(String url, String format, String name, String referer) {
+            this.url = url; this.format = format; this.name = name; this.referer = referer;
         }
     }
 
