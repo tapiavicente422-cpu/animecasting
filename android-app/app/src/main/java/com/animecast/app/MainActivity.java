@@ -191,12 +191,16 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String target = request.getUrl().toString();
                 if (isAdRequest(target)) return true;
+                // Mantiene la navegación principal dentro de AnimeAV1. Los reproductores
+                // externos incrustados siguen cargando en sus iframes.
+                if (request.isForMainFrame() && !isAnimeAv1Page(target)) return true;
                 return false;
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (isAdRequest(url)) return true;
+                if (!isAnimeAv1Page(url)) return true;
                 return false;
             }
 
@@ -242,6 +246,16 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private boolean isAnimeAv1Page(String address) {
+        try {
+            String host = Uri.parse(address).getHost();
+            return host != null && (host.equalsIgnoreCase("animeav1.com")
+                || host.toLowerCase(Locale.ROOT).endsWith(".animeav1.com"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private boolean isAdRequest(String address) {
         String u = address == null ? "" : address.toLowerCase(Locale.ROOT);
         String host = "";
@@ -282,8 +296,15 @@ public class MainActivity extends Activity {
             + "try{if(window.Notification&&Notification.requestPermission){Notification.requestPermission=function(){return Promise.resolve('denied');};}}catch(e){}"
             + "var selectors=['iframe[src*=doubleclick]','iframe[src*=popads]','iframe[src*=popcash]',"
             + "'.adsbygoogle','.ad-container','.popup-ad','.popunder','.ad-banner','.ads-banner',"
-            + "'[id^=ad_]','[id^=ads-]','[class^=advert-]','[class*=popunder]'];"
-            + "function clean(){selectors.forEach(function(s){try{document.querySelectorAll(s).forEach(function(e){e.remove();});}catch(x){}});}"
+            + "'[id^=ad_]','[id^=ads-]','[class^=advert-]','[class*=popunder]',"
+            + "[class*=advert],[id*=advert],[class*=sponsor],[id*=sponsor],"
+            + "a[href*=popads],a[href*=popcash],a[href*=adsterra],a[href*=doubleclick]'];"
+            + "function clean(){selectors.forEach(function(s){try{document.querySelectorAll(s).forEach(function(e){e.remove();});}catch(x){}});"
+            + "document.querySelectorAll('a[target=_blank]').forEach(function(a){a.removeAttribute('target');});"
+            + "}"
+            + "document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a'):null;"
+            + "if(a){var h=a.href||'';try{var u=new URL(h,location.href);if(u.hostname!==location.hostname&&!/(animeav1\\.com)$/i.test(u.hostname)){ev.preventDefault();ev.stopImmediatePropagation();return false;}}catch(e){}}"
+            + "},true);"
             + "clean();new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});"
             + "})();";
         web.evaluateJavascript(js, null);
