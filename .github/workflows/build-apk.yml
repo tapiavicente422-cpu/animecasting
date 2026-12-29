@@ -50,14 +50,16 @@ jobs:
       - name: Align Java and Kotlin JVM targets
         run: |
           cat > "$RUNNER_TEMP/align-jvm.gradle" <<'EOF'
-          allprojects {
-            tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-              sourceCompatibility = '17'
-              targetCompatibility = '17'
-            }
-            tasks.configureEach { task ->
-              if (task.class.name.contains('KotlinCompile')) {
-                task.kotlinOptions.jvmTarget = '17'
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+                sourceCompatibility = '1.8'
+                targetCompatibility = '1.8'
+              }
+              tasks.configureEach { task ->
+                if (task.class.name.contains('KotlinCompile')) {
+                  task.kotlinOptions.jvmTarget = '1.8'
+                }
               }
             }
           }
