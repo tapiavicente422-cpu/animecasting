@@ -50,6 +50,7 @@ public class PlaybackQueueService extends Service {
     private boolean autoNext = true;
     private Thread worker;
     private PowerManager.WakeLock wakeLock;
+    private HlsProxyServer hlsProxy;
 
     @Override
     public void onCreate() {
@@ -112,9 +113,7 @@ public class PlaybackQueueService extends Service {
 
             updateNotification("Reproduciendo en Roku · Episodio " + currentEpisode);
             if (!autoNext) {
-                updateNotification("Enviado al Roku. Auto-siguiente desactivado.");
-                sleep(5000);
-                return;
+                updateNotification("Enviado al Roku. Proxy HLS activo; auto-siguiente desactivado.");
             }
 
             long lastPosition = -1;
@@ -150,7 +149,7 @@ public class PlaybackQueueService extends Service {
                     // para reducir el riesgo de que los enlaces temporales caduquen.
                     boolean nearEnd = state.durationMs > 0
                             && state.positionMs >= Math.max(0, state.durationMs - 45000);
-                    if (queuedEpisode < 0 && nearEnd) {
+                    if (autoNext && queuedEpisode < 0 && nearEnd) {
                         int candidate = currentEpisode + 1;
                         ResolvedMedia next = resolveEpisode(candidate);
                         if (next != null && sendMedia("input", next, true)) {
@@ -386,10 +385,22 @@ public class PlaybackQueueService extends Service {
         // AnimeCast Receiver es un canal Roku propio instalado como canal de desarrollo.
         // Cada lanzamiento recibe la URL directa y el tipo de flujo como parámetros.
         StringBuilder query = new StringBuilder();
-        query.append("mediaUrl=").append(enc(media.url));
+        String playbackUrl = media.url;
+        if ("hls".equalsIgnoreCase(media.format)) {
+            try {
+                if (hlsProxy == null) hlsProxy = new HlsProxyServer();
+                if (!hlsProxy.isRunning()) hlsProxy.start();
+                playbackUrl = hlsProxy.proxyUrl(media.url, media.referer);
+                if (playbackUrl == null) return false;
+            } catch (Exception e) {
+                Log.e(TAG, "No se pudo iniciar el proxy HLS", e);
+                updateNotification("No se pudo iniciar el proxy HLS local.");
+                return false;
+            }
+        }
+        query.append("mediaUrl=").append(enc(playbackUrl));
         query.append("&streamFormat=").append(enc(media.format));
         query.append("&videoName=").append(enc(media.name));
-        if (media.referer != null && !media.referer.isEmpty()) query.append("&httpReferer=").append(enc(media.referer));
         String response = request("POST", "/launch/dev?" + query, "");
         return response != null;
     }
@@ -535,6 +546,7 @@ public class PlaybackQueueService extends Service {
     public void onDestroy() {
         running.set(false);
         releaseWakeLock();
+        if (hlsProxy != null) hlsProxy.stop();
         super.onDestroy();
     }
 
