@@ -34,6 +34,11 @@ public class PlaybackQueueService extends Service {
     public static final String EXTRA_EPISODE = "episode_number";
     public static final String EXTRA_AUTO_NEXT = "auto_next";
     public static final String EXTRA_TITLE = "anime_title";
+    public static final String EXTRA_MEDIA_URL = "media_url";
+    public static final String EXTRA_MEDIA_FORMAT = "media_format";
+    public static final String EXTRA_MEDIA_REFERER = "media_referer";
+    public static final String EXTRA_MEDIA_COOKIE = "media_cookie";
+    public static final String EXTRA_MEDIA_USER_AGENT = "media_user_agent";
 
     private static final String TAG = "AnimeCastQueue";
     private static final String BASE = "https://animeav1.com";
@@ -44,6 +49,11 @@ public class PlaybackQueueService extends Service {
     private String rokuIp = "";
     private String animeSlug = "";
     private String animeTitle = "";
+    private String capturedMediaUrl = "";
+    private String capturedMediaFormat = "";
+    private String capturedMediaReferer = "";
+    private String capturedMediaCookie = "";
+    private String capturedMediaUserAgent = "";
     private int currentEpisode = 1;
     private int queuedEpisode = -1;
     private boolean autoNext = true;
@@ -73,6 +83,11 @@ public class PlaybackQueueService extends Service {
         currentEpisode = intent.getIntExtra(EXTRA_EPISODE, 1);
         autoNext = intent.getBooleanExtra(EXTRA_AUTO_NEXT, true);
         animeTitle = safe(intent.getStringExtra(EXTRA_TITLE));
+        capturedMediaUrl = safe(intent.getStringExtra(EXTRA_MEDIA_URL));
+        capturedMediaFormat = safe(intent.getStringExtra(EXTRA_MEDIA_FORMAT));
+        capturedMediaReferer = safe(intent.getStringExtra(EXTRA_MEDIA_REFERER));
+        capturedMediaCookie = safe(intent.getStringExtra(EXTRA_MEDIA_COOKIE));
+        capturedMediaUserAgent = safe(intent.getStringExtra(EXTRA_MEDIA_USER_AGENT));
 
         if (rokuIp.isEmpty() || animeSlug.isEmpty() || currentEpisode < 1) {
             stopSelf();
@@ -95,7 +110,10 @@ public class PlaybackQueueService extends Service {
 
     private void runQueue() {
         try {
-            ResolvedMedia first = resolveEpisode(currentEpisode);
+            ResolvedMedia first = capturedMediaUrl.isEmpty()
+                ? resolveEpisode(currentEpisode)
+                : new ResolvedMedia(capturedMediaUrl, capturedMediaFormat.isEmpty() ? "hls" : capturedMediaFormat,
+                    animeTitle + " · Episodio " + currentEpisode, capturedMediaReferer, capturedMediaCookie, capturedMediaUserAgent);
             if (first == null) {
                 updateNotification("No hay una fuente directa accesible para el episodio " + currentEpisode + ". El Roku no puede abrir páginas de reproductor ni enlaces que exijan cabeceras.");
                 sleep(8000);
@@ -386,6 +404,9 @@ public class PlaybackQueueService extends Service {
         query.append("mediaUrl=").append(enc(media.url));
         query.append("&streamFormat=").append(enc(media.format));
         query.append("&videoName=").append(enc(media.name));
+        if (!media.referer.isEmpty()) query.append("&referer=").append(enc(media.referer));
+        if (!media.cookie.isEmpty()) query.append("&cookie=").append(enc(media.cookie));
+        if (!media.userAgent.isEmpty()) query.append("&userAgent=").append(enc(media.userAgent));
         String route = "input".equalsIgnoreCase(endpoint) ? "/input?" : "/launch/dev?";
         String response = request("POST", route + query, "");
         return response != null;
@@ -548,9 +569,17 @@ public class PlaybackQueueService extends Service {
         final String url;
         final String format;
         final String name;
+        final String referer;
+        final String cookie;
+        final String userAgent;
         ResolvedMedia(String url, String format, String name) {
-            this.url = url; this.format = format; this.name = name;
+            this(url, format, name, "", "", "");
         }
+        ResolvedMedia(String url, String format, String name, String referer, String cookie, String userAgent) {
+            this.url = url; this.format = format; this.name = name;
+            this.referer = safeStatic(referer); this.cookie = safeStatic(cookie); this.userAgent = safeStatic(userAgent);
+        }
+        private static String safeStatic(String value) { return value == null ? "" : value; }
     }
 
     private static class PlayerState {
