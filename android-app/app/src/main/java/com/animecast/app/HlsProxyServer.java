@@ -128,7 +128,8 @@ final class HlsProxyServer {
             String type = upstream.getContentType();
             String lowerType = type == null ? "" : type.toLowerCase();
             if ("GET".equals(method) && (lowerType.contains("mpegurl")
-                    || address.toLowerCase().contains(".m3u8"))) {
+                    || address.toLowerCase().contains(".m3u8")
+                    || address.toLowerCase().contains("/m3u8/"))) {
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 copy(source, buffer);
                 String playlist = buffer.toString("UTF-8");
