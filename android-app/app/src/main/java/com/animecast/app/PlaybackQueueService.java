@@ -242,8 +242,8 @@ public class PlaybackQueueService extends Service {
         // Acepta objetos JavaScript con claves sin comillas y JSON con claves citadas.
         // También tolera que "url" aparezca antes que "server".
         Pattern objectPattern = Pattern.compile("\\{[^{}]*\\}", Pattern.DOTALL);
-        Pattern serverPattern = Pattern.compile("[\\\"']?server[\\\"']?\\\\s*:\\\\s*[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE);
-        Pattern urlPattern = Pattern.compile("[\\\"']?url[\\\"']?\\\\s*:\\\\s*[\\\"']((?:\\\\\\\\.|[^\\\"'])*)[\\\"']", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        Pattern serverPattern = Pattern.compile("[\"']?server[\"']?\\s*:\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        Pattern urlPattern = Pattern.compile("[\"']?url[\"']?\\s*:\\s*[\"']((?:\\\\.|[^\"'])*)[\"']", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
         Matcher objects = objectPattern.matcher(html);
         while (objects.find()) {
             String object = objects.group();
