@@ -1,6 +1,7 @@
 package com.animecast.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -22,6 +23,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -31,6 +33,8 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.Locale;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
     private static final int BG = Color.rgb(18, 20, 27);
@@ -50,6 +54,7 @@ public class MainActivity extends Activity {
     private int savedSystemUi;
     private int savedOrientation;
     private boolean autoNext = true;
+    private String rokuIp = "";
 
     private final String[][] sections = {
         {"Inicio", BASE + "/"},
@@ -64,6 +69,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         SharedPreferences prefs = getSharedPreferences("animecast", MODE_PRIVATE);
         autoNext = prefs.getBoolean("auto_next", true);
+        rokuIp = prefs.getString("roku_ip", "");
         buildScreen();
         openSection(1);
     }
@@ -212,15 +218,15 @@ public class MainActivity extends Activity {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setPadding(0, 8, 0, 2);
 
-        TextView mirror = chip("Duplicar pantalla");
+        TextView roku = chip("Conectar Roku");
         autoNextChip = chip("");
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, 46, 1);
         p1.rightMargin = 6;
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, 46, 1);
         p2.leftMargin = 6;
-        footer.addView(mirror, p1);
+        footer.addView(roku, p1);
         footer.addView(autoNextChip, p2);
-        mirror.setOnClickListener(v -> openScreenMirroring());
+        roku.setOnClickListener(v -> showRokuDialog());
         autoNextChip.setOnClickListener(v -> toggleAutoNext());
         root.addView(footer);
 
@@ -300,6 +306,58 @@ public class MainActivity extends Activity {
         if (index < 0 || index >= sections.length || web == null) return;
         loadingText.setText("Abriendo " + sections[index][0] + "…");
         web.loadUrl(sections[index][1]);
+    }
+
+    private void showRokuDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(rokuIp);
+        input.setHint("IP del Roku, por ejemplo 192.168.1.50");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setPadding(18, 12, 18, 12);
+        input.setBackground(rounded(PANEL, 14));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(18, 8, 18, 4);
+        box.addView(input, new LinearLayout.LayoutParams(-1, 52));
+        new AlertDialog.Builder(this)
+            .setTitle("Conectar con Roku")
+            .setMessage("Escribe la IP local del televisor. El teléfono y el Roku deben estar en la misma red.")
+            .setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Probar", (d, w) -> testRoku(input.getText().toString().trim()))
+            .setPositiveButton("Guardar", (d, w) -> {
+                rokuIp = input.getText().toString().trim();
+                getSharedPreferences("animecast", MODE_PRIVATE).edit().putString("roku_ip", rokuIp).apply();
+                Toast.makeText(this, "IP del Roku guardada", Toast.LENGTH_SHORT).show();
+            })
+            .show();
+    }
+
+    private void testRoku(String ip) {
+        if (ip.isEmpty()) {
+            Toast.makeText(this, "Introduce la IP del Roku", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL("http://" + ip + ":8060/query/device-info").openConnection();
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(4000);
+                int code = connection.getResponseCode();
+                runOnUiThread(() -> Toast.makeText(this,
+                    code == 200 ? "Roku detectado en la red" : "Respuesta del Roku: " + code,
+                    Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                    "No se pudo contactar el Roku. Revisa la IP y la red local.",
+                    Toast.LENGTH_LONG).show());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
 
     private void openScreenMirroring() {
