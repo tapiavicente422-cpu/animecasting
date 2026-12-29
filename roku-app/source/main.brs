@@ -1,18 +1,30 @@
-sub Main()
+sub Main(args as Dynamic)
     screen = CreateObject("roSGScreen")
     port = CreateObject("roMessagePort")
-    screen.setMessagePort(port)
+    screen.SetMessagePort(port)
 
     scene = screen.CreateScene("PlayerScene")
-    appInfo = CreateObject("roAppInfo")
-    args = appInfo.GetInfo("args")
+    if args = invalid then args = {}
     scene.launchArgs = args
 
-    screen.show()
+    input = CreateObject("roInput")
+    input.SetMessagePort(port)
+
+    screen.Show()
+
     while true
         msg = wait(0, port)
-        if msg = invalid then
-            ' Keep the player scene active until Roku closes the channel.
+        msgType = type(msg)
+
+        if msgType = "roSGScreenEvent"
+            if msg.IsScreenClosed() then return
+        else if msgType = "roInputEvent"
+            if msg.IsInput()
+                inputArgs = msg.GetInfo()
+                if inputArgs <> invalid then
+                    scene.launchArgs = inputArgs
+                end if
+            end if
         end if
     end while
 end sub
