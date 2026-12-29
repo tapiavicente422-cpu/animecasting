@@ -85,7 +85,7 @@ public class PlaybackQueueService extends Service {
             worker.interrupt();
         }
 
-        startForeground(NOTIFICATION_ID, buildNotification("Conectando con Media Assistant…"));
+        startForeground(NOTIFICATION_ID, buildNotification("Conectando con AnimeCast Receiver…"));
         acquireWakeLock();
 
         running.set(true);
@@ -105,7 +105,7 @@ public class PlaybackQueueService extends Service {
             }
 
             if (!sendMedia("launch", first, false)) {
-                updateNotification("Roku no aceptó el envío. Revisa la IP y Media Assistant.");
+                updateNotification("Roku no aceptó el envío. Instala y abre AnimeCast Receiver en el Roku.");
                 sleep(8000);
                 return;
             }
@@ -168,7 +168,7 @@ public class PlaybackQueueService extends Service {
                     // Distingue una orden recibida de una reproducción que realmente arrancó.
                     long waited = System.currentTimeMillis() - lastSeenPlaying;
                     if (!startupWarningShown && waited > 45000L) {
-                        updateNotification("Roku recibió el enlace, pero el video no inició. La fuente puede estar bloqueada o usar un formato no compatible.");
+                        updateNotification("AnimeCast Receiver recibió el enlace, pero el video no inició. La fuente puede estar bloqueada o usar un formato no compatible.");
                         startupWarningShown = true;
                     }
                     if (waited > 10 * 60 * 1000L) {
@@ -382,15 +382,13 @@ public class PlaybackQueueService extends Service {
     }
 
     private boolean sendMedia(String endpoint, ResolvedMedia media, boolean enqueue) {
-        String channel = channelId == null || channelId.isEmpty() ? "782875" : channelId;
-        String path = endpoint.equals("launch") ? "/launch/" + channel : "/input";
+        // AnimeCast Receiver es un canal Roku propio instalado como canal de desarrollo.
+        // Cada lanzamiento recibe la URL directa y el tipo de flujo como parámetros.
         StringBuilder query = new StringBuilder();
-        query.append("u=").append(enc(media.url));
-        query.append("&t=v");
-        query.append("&videoFormat=").append(enc(media.format));
+        query.append("mediaUrl=").append(enc(media.url));
+        query.append("&streamFormat=").append(enc(media.format));
         query.append("&videoName=").append(enc(media.name));
-        if (enqueue) query.append("&enqueue=true");
-        String response = request("POST", path + "?" + query, "");
+        String response = request("POST", "/launch/dev?" + query, "");
         return response != null;
     }
 
