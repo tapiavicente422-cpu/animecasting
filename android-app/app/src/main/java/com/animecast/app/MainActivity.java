@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
         intent.putExtra(PlaybackQueueService.EXTRA_TITLE, currentAnimeSlug.replace('-', ' '));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
         else startService(intent);
-        Toast.makeText(this, "Enviando episodio a Media Assistant en Roku…", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Enviando episodio a AnimeCast Receiver…", Toast.LENGTH_LONG).show();
     }
 
     private void toggleAutoNext() {
@@ -389,7 +389,7 @@ public class MainActivity extends Activity {
         box.addView(input, new LinearLayout.LayoutParams(-1, 52));
         new AlertDialog.Builder(this)
             .setTitle("Conectar con Roku")
-            .setMessage("Escribe la IP local del Roku donde tienes instalado Media Assistant. El teléfono y el Roku deben estar en la misma red.")
+            .setMessage("Escribe la IP local del Roku. El teléfono y el Roku deben estar en la misma red y AnimeCast Receiver debe estar instalado en el Roku.")
             .setView(box)
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Probar", (d, w) -> testRoku(input.getText().toString().trim()))
