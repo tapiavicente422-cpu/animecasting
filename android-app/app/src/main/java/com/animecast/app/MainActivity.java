@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
         {"Series", BASE + "/series/"},
         {"Películas", BASE + "/peliculas/"},
         {"Capítulos", BASE + "/capitulos/"},
-        {"En emisión", BASE + "/en-emision/"}
+        {"En emisión", BASE + "/animes/?estado=emision"}
     };
 
     @Override
