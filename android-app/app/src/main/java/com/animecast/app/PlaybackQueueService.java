@@ -44,7 +44,6 @@ public class PlaybackQueueService extends Service {
     private String rokuIp = "";
     private String animeSlug = "";
     private String animeTitle = "";
-    private String channelId = "782875";
     private int currentEpisode = 1;
     private int queuedEpisode = -1;
     private boolean autoNext = true;
@@ -96,7 +95,6 @@ public class PlaybackQueueService extends Service {
 
     private void runQueue() {
         try {
-            channelId = detectMediaAssistantChannel();
             ResolvedMedia first = resolveEpisode(currentEpisode);
             if (first == null) {
                 updateNotification("No hay una fuente directa accesible para el episodio " + currentEpisode + ". El Roku no puede abrir páginas de reproductor ni enlaces que exijan cabeceras.");
@@ -388,7 +386,8 @@ public class PlaybackQueueService extends Service {
         query.append("mediaUrl=").append(enc(media.url));
         query.append("&streamFormat=").append(enc(media.format));
         query.append("&videoName=").append(enc(media.name));
-        String response = request("POST", "/launch/dev?" + query, "");
+        String route = "input".equalsIgnoreCase(endpoint) ? "/input?" : "/launch/dev?";
+        String response = request("POST", route + query, "");
         return response != null;
     }
 
