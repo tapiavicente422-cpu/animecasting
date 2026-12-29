@@ -4,8 +4,8 @@
         <field id="launchArgs" type="assocarray" />
     </interface>
     <children>
-        <Video id="video" width="1920" height="1080" translation="[0,0]" />
-        <Label id="status" text="AnimeCast · Esperando video" width="1800" height="80" translation="[60,900]" />
+        <Video id="video" width="1280" height="720" translation="[0,0]" />
+        <Label id="status" text="AnimeCast Receiver listo" width="1160" height="70" translation="[60,620]" />
     </children>
     <script type="text/brightscript" uri="PlayerScene.brs" />
 </component>
