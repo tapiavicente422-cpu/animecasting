@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -34,6 +35,7 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -58,6 +60,11 @@ public class MainActivity extends Activity {
     private String rokuIp = "";
     private String currentAnimeSlug = "";
     private int currentEpisodeNumber = -1;
+    private volatile String capturedMediaUrl = "";
+    private volatile String capturedMediaFormat = "";
+    private volatile String capturedMediaReferer = "";
+    private volatile String capturedMediaCookie = "";
+    private volatile String capturedMediaUserAgent = "";
 
     private final String[][] sections = {
         {"Inicio", BASE + "/"},
@@ -139,6 +146,12 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(BG);
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void onMediaFound(String address, String mime, String page) {
+                captureMedia(address, mime, page, null);
+            }
+        }, "AnimeCastBridge");
         web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -182,6 +195,7 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String target = request.getUrl().toString();
+                captureMedia(target, "", view.getUrl(), request.getRequestHeaders());
                 if (PopupAdBlocker.shouldBlock(target) || isAdRequest(target)) {
                     return emptyResponse();
                 }
@@ -210,6 +224,7 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 detectCurrentEpisode(url);
                 installAdCleanupScript();
+                installMediaCaptureScript();
             }
 
             @Override
@@ -312,6 +327,47 @@ public class MainActivity extends Activity {
         PopupAdBlocker.install(web);
     }
 
+
+    private void installMediaCaptureScript() {
+        String js = "(function(){"
+            + "if(window.__animeCastMediaScan)return;window.__animeCastMediaScan=true;"
+            + "function send(u,t){try{if(u&&/^https?:/i.test(u)&&/\\.(m3u8|mp4)(?:[?#]|$)/i.test(u)){window.AnimeCastBridge.onMediaFound(u,t||'',location.href);}}catch(e){}}"
+            + "function scan(){try{document.querySelectorAll('video').forEach(function(v){send(v.currentSrc||v.src,'video');});"
+            + "performance.getEntriesByType('resource').forEach(function(e){send(e.name,e.initiatorType||'');});}catch(e){}}"
+            + "document.addEventListener('loadedmetadata',scan,true);document.addEventListener('playing',scan,true);"
+            + "new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true,attributes:true});"
+            + "scan();setInterval(scan,1200);"
+            + "})();";
+        web.evaluateJavascript(js, null);
+    }
+
+    private void captureMedia(String address, String mime, String page, Map<String, String> requestHeaders) {
+        if (address == null || address.trim().isEmpty()) return;
+        String lower = address.toLowerCase(Locale.ROOT);
+        String type = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+        String format = (lower.matches(".*\\.m3u8(?:[?#].*)?$") || type.contains("mpegurl")) ? "hls"
+            : ((lower.matches(".*\\.mp4(?:[?#].*)?$") || type.contains("video/mp4")) ? "mp4" : "");
+        if (format.isEmpty()) return;
+        Uri uri = Uri.parse(address);
+        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) return;
+        String referer = page == null ? "" : page;
+        if (requestHeaders != null) {
+            for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                if ("referer".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) referer = entry.getValue();
+            }
+        }
+        final String foundFormat = format;
+        final String foundReferer = referer;
+        runOnUiThread(() -> {
+            capturedMediaUrl = address;
+            capturedMediaFormat = foundFormat;
+            capturedMediaReferer = foundReferer;
+            capturedMediaCookie = CookieManager.getInstance().getCookie(address);
+            capturedMediaUserAgent = web == null ? "" : web.getSettings().getUserAgentString();
+            if (loadingText != null) loadingText.setText("Flujo " + foundFormat.toUpperCase(Locale.ROOT) + " detectado · listo para CAST");
+        });
+    }
+
     private void detectCurrentEpisode(String pageUrl) {
         try {
             java.util.regex.Matcher m = java.util.regex.Pattern
@@ -348,6 +404,11 @@ public class MainActivity extends Activity {
         intent.putExtra(PlaybackQueueService.EXTRA_EPISODE, currentEpisodeNumber);
         intent.putExtra(PlaybackQueueService.EXTRA_AUTO_NEXT, autoNext);
         intent.putExtra(PlaybackQueueService.EXTRA_TITLE, currentAnimeSlug.replace('-', ' '));
+        intent.putExtra(PlaybackQueueService.EXTRA_MEDIA_URL, capturedMediaUrl);
+        intent.putExtra(PlaybackQueueService.EXTRA_MEDIA_FORMAT, capturedMediaFormat);
+        intent.putExtra(PlaybackQueueService.EXTRA_MEDIA_REFERER, capturedMediaReferer);
+        intent.putExtra(PlaybackQueueService.EXTRA_MEDIA_COOKIE, capturedMediaCookie);
+        intent.putExtra(PlaybackQueueService.EXTRA_MEDIA_USER_AGENT, capturedMediaUserAgent);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
         else startService(intent);
         Toast.makeText(this, "Enviando episodio a AnimeCast Receiver…", Toast.LENGTH_LONG).show();
