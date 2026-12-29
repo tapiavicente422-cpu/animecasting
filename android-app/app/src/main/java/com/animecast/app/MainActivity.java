@@ -75,13 +75,39 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(BG);
-        SharedPreferences prefs = getSharedPreferences("animecast", MODE_PRIVATE);
-        autoNext = prefs.getBoolean("auto_next", true);
-        rokuIp = prefs.getString("roku_ip", "");
-        buildScreen();
-        openSection(1);
+        try {
+            getWindow().setStatusBarColor(Color.BLACK);
+            getWindow().setNavigationBarColor(BG);
+            SharedPreferences prefs = getSharedPreferences("animecast", MODE_PRIVATE);
+            autoNext = prefs.getBoolean("auto_next", true);
+            rokuIp = prefs.getString("roku_ip", "");
+            buildScreen();
+            openSection(1);
+        } catch (Throwable error) {
+            showStartupError(error);
+        }
+    }
+
+    private void showStartupError(Throwable error) {
+        try {
+            StringBuilder details = new StringBuilder();
+            details.append(error.getClass().getName()).append("\\n");
+            if (error.getMessage() != null) details.append(error.getMessage()).append("\\n\\n");
+            for (StackTraceElement frame : error.getStackTrace()) {
+                details.append(frame.toString()).append("\\n");
+                if (details.length() > 7000) break;
+            }
+            TextView report = new TextView(this);
+            report.setText("AnimeCast no pudo iniciar. Copia este error o envía una captura:\\n\\n" + details);
+            report.setTextColor(Color.WHITE);
+            report.setTextSize(13);
+            report.setPadding(24, 24, 24, 24);
+            report.setTextIsSelectable(true);
+            report.setBackgroundColor(BG);
+            setContentView(report);
+        } catch (Throwable ignored) {
+            android.widget.Toast.makeText(this, "AnimeCast falló al iniciar.", android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private GradientDrawable rounded(int color, int radius) {
