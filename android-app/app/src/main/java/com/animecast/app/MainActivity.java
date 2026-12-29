@@ -1,97 +1,354 @@
 package com.animecast.app;
 
-import android.app.*;
-import android.os.*;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.view.*;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
-import android.content.*;
-import android.widget.*;
-import java.net.*;
-import java.io.*;
-import java.util.*;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
-    final int bg=Color.rgb(18,20,27), panel=Color.rgb(31,35,46), accent=Color.rgb(119,91,220), muted=Color.rgb(174,180,197);
-    LinearLayout root, body;
-    EditText ipField, urlField;
-    String rokuIp="";
-    final String[][] anime={
-        {"86 EIGHTY-SIX","2 temporadas","Drama • Ciencia ficción"},
-        {"That Time I Got Reincarnated as a Slime","Varias temporadas","Fantasía • Aventura"},
-        {"Black Clover","Serie principal","Acción • Fantasía"},
-        {"Bungo Stray Dogs","Varias temporadas","Acción • Misterio"}
+    private final int BG = Color.rgb(18, 20, 27);
+    private final int PANEL = Color.rgb(31, 35, 46);
+    private final int PURPLE = Color.rgb(119, 91, 220);
+    private final int WHITE = Color.WHITE;
+    private final int MUTED = Color.rgb(174, 180, 197);
+
+    private LinearLayout root;
+    private WebView web;
+    private TextView loadingText;
+    private ProgressBar progress;
+    private String rokuIp = "";
+    private String lastUrl = "";
+
+    private static final String BASE = "https://anime-latino.com";
+    private final String[][] sections = {
+        {"Inicio", BASE + "/"},
+        {"Anime", BASE + "/animes/"},
+        {"Series", BASE + "/series/"},
+        {"Películas", BASE + "/peliculas/"},
+        {"Capítulos", BASE + "/capitulos/"},
+        {"En emisión", BASE + "/en-emision/"}
     };
-    public void onCreate(Bundle b){super.onCreate(b); showCatalog();}
-    TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
-    void base(String subtitle){
-        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,18,20,16);root.setBackgroundColor(bg);
-        ScrollView sc=new ScrollView(this); body=new LinearLayout(this);body.setOrientation(1);body.setPadding(0,8,0,20);
-        TextView brand=text("AnimeCast",30,Color.WHITE);brand.setTypeface(null,Typeface.BOLD);root.addView(brand);
-        TextView sub=text(subtitle,14,muted);root.addView(sub);
-        root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));sc.addView(body);
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(BG);
+        SharedPreferences prefs = getSharedPreferences("animecast", MODE_PRIVATE);
+        rokuIp = prefs.getString("roku_ip", "");
+        buildScreen();
+        openSection(1);
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radius);
+        return d;
+    }
+
+    private TextView label(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private void buildScreen() {
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(12, 8, 12, 8);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        TextView title = label("AnimeCast", 27, WHITE, true);
+        header.addView(title);
+        TextView subtitle = label("Catálogo completo · Anime, series, películas y capítulos", 12, MUTED, false);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
+        subtitleParams.topMargin = 2;
+        header.addView(subtitle, subtitleParams);
+        root.addView(header);
+
+        HorizontalScrollView navScroll = new HorizontalScrollView(this);
+        navScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < sections.length; i++) {
+            final int index = i;
+            TextView item = label(sections[i][0], 13, WHITE, true);
+            item.setGravity(17);
+            item.setPadding(15, 10, 15, 10);
+            item.setBackground(rounded(PANEL, 24));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.rightMargin = 7;
+            p.topMargin = 10;
+            p.bottomMargin = 9;
+            nav.addView(item, p);
+            item.setOnClickListener(v -> openSection(index));
+        }
+        navScroll.addView(nav);
+        root.addView(navScroll, new LinearLayout.LayoutParams(-1, -2));
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        root.addView(progress, new LinearLayout.LayoutParams(-1, 3));
+
+        loadingText = label("Conectando al catálogo…", 11, MUTED, false);
+        root.addView(loadingText, new LinearLayout.LayoutParams(-1, 18));
+
+        web = new WebView(this);
+        web.setBackgroundColor(BG);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int value) {
+                progress.setProgress(value);
+                progress.setVisibility(value >= 100 ? View.GONE : View.VISIBLE);
+                loadingText.setText(value >= 100 ? "" : "Cargando catálogo… " + value + "%");
+            }
+        });
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleNavigation(request.getUrl().toString());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleNavigation(url);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    loadingText.setText("No se pudo cargar la página. Comprueba tu conexión.");
+                }
+            }
+        });
+
+        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setPadding(0, 8, 0, 2);
+        TextView roku = actionChip("Conectar Roku");
+        TextView send = actionChip("Enviar enlace");
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, 46, 1);
+        left.rightMargin = 6;
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, 46, 1);
+        right.leftMargin = 6;
+        footer.addView(roku, left);
+        footer.addView(send, right);
+        roku.setOnClickListener(v -> showRokuDialog());
+        send.setOnClickListener(v -> showSendDialog(""));
+        root.addView(footer);
+
         setContentView(root);
     }
-    GradientDrawableLike shape(int color){return new GradientDrawableLike(color);}
-    class GradientDrawableLike extends android.graphics.drawable.GradientDrawable{GradientDrawableLike(int c){setColor(c);setCornerRadius(18);}}
-    void button(LinearLayout parent,String label,Runnable run){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(Color.WHITE);b.setTextSize(15);b.setBackground(new GradientDrawableLike(accent));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,54);p.topMargin=9;parent.addView(b,p);b.setOnClickListener(v->run.run());
+
+    private TextView actionChip(String text) {
+        TextView t = label(text, 14, WHITE, true);
+        t.setGravity(17);
+        t.setBackground(rounded(PURPLE, 14));
+        return t;
     }
-    void card(String title,String detail,Runnable click){
-        LinearLayout c=new LinearLayout(this);c.setOrientation(1);c.setPadding(16,14,16,14);c.setBackground(new GradientDrawableLike(panel));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=10;body.addView(c,p);
-        TextView h=text(title,18,Color.WHITE);h.setTypeface(null,Typeface.BOLD);c.addView(h);
-        TextView d=text(detail,13,muted);LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(-1,-2);dp.topMargin=4;c.addView(d,dp);
-        c.setOnClickListener(v->click.run());
+
+    private void openSection(int index) {
+        if (index < 0 || index >= sections.length || web == null) return;
+        loadingText.setText("Abriendo " + sections[index][0] + "…");
+        web.loadUrl(sections[index][1]);
     }
-    void showCatalog(){
-        base("Catálogo de anime • Reproduce o envía a Roku");
-        TextView info=text("Selecciona una serie para ver sus temporadas. Para reproducir, introduce una URL directa de vídeo compatible (MP4 o HLS .m3u8).",14,muted);body.addView(info);
-        for(String[] a:anime)card(a[0],a[1]+"  •  "+a[2],()->showAnime(a));
-        card("Reproducir una URL","Abre un enlace MP4 o M3U8 desde tu lista",()->showPlayer("Reproducción directa"));
-        card("Conectar Roku","Configura la dirección IP local de tu televisor",()->showRoku());
+
+    private boolean handleNavigation(String address) {
+        String lower = address.toLowerCase(Locale.ROOT);
+        String clean = lower.split("\\?")[0].split("#")[0];
+        if (clean.endsWith(".m3u8") || clean.endsWith(".mp4")) {
+            showSendDialog(address);
+            return true;
+        }
+        return false;
     }
-    void showAnime(String[] a){
-        base(a[0]);TextView desc=text(a[2]+"\n\nTemporadas disponibles como catálogo. Los enlaces de episodios deben agregarse desde una fuente de vídeo.",14,muted);body.addView(desc);
-        int count=a[0].startsWith("86")?2:a[0].startsWith("Black")?1:4;
-        for(int i=1;i<=count;i++){final int n=i;button(body,"Temporada "+i,()->showPlayer(a[0]+" • Temporada "+n));}
-        button(body,"Agregar enlace de episodio",()->showPlayer(a[0]));
-        button(body,"Volver al catálogo",()->showCatalog());
+
+    private void showRokuDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(rokuIp);
+        input.setHint("192.168.1.50");
+        input.setInputType( android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI );
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setPadding(18, 12, 18, 12);
+        input.setBackground(rounded(PANEL, 14));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(18, 8, 18, 4);
+        box.addView(input, new LinearLayout.LayoutParams(-1, 52));
+
+        new AlertDialog.Builder(this)
+            .setTitle("Conectar con Roku")
+            .setMessage("Escribe la IP que aparece en Ajustes > Red > Acerca de.")
+            .setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Probar", (dialog, which) -> testRoku(input.getText().toString().trim()))
+            .setPositiveButton("Guardar", (dialog, which) -> {
+                rokuIp = input.getText().toString().trim();
+                getSharedPreferences("animecast", MODE_PRIVATE).edit().putString("roku_ip", rokuIp).apply();
+                toast(rokuIp.isEmpty() ? "IP borrada" : "IP del Roku guardada");
+            })
+            .show();
     }
-    void showPlayer(String title){
-        base(title);
-        TextView note=text("Pega el enlace directo del episodio. AnimeCast lo enviará al Roku por la red local; el enlace debe ser accesible desde el televisor.",14,muted);body.addView(note);
-        urlField=new EditText(this);urlField.setSingleLine(true);urlField.setHint("https://servidor/video.m3u8");urlField.setTextColor(Color.WHITE);urlField.setHintTextColor(muted);urlField.setPadding(14,12,14,12);urlField.setBackground(new GradientDrawableLike(panel));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=18;body.addView(urlField,p);
-        button(body,"ENVIAR A ROKU",()->sendToRoku());
-        button(body,"VOLVER",()->showCatalog());
-        TextView help=text("Formatos habituales: .mp4 y .m3u8. No se incluyen enlaces pirateados ni fuentes externas preconfiguradas.",12,muted);body.addView(help);
+
+    private void testRoku(String ip) {
+        if (ip.isEmpty()) {
+            toast("Introduce la IP del Roku");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL endpoint = new URL("http://" + ip + ":8060/query/device-info");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setConnectTimeout(4500);
+                connection.setReadTimeout(4500);
+                int code = connection.getResponseCode();
+                runOnUiThread(() -> toast(code == 200 ? "Roku encontrado" : "Respuesta del Roku: " + code));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("No se pudo conectar. Revisa la IP y que ambos estén en la misma red."));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
-    void showRoku(){
-        base("Conectar con Roku");
-        body.addView(text("IP local del Roku (Ajustes > Red > Acerca de):",14,muted));
-        ipField=new EditText(this);ipField.setSingleLine(true);ipField.setHint("192.168.1.50");ipField.setTextColor(Color.WHITE);ipField.setHintTextColor(muted);ipField.setBackground(new GradientDrawableLike(panel));body.addView(ipField);
-        button(body,"PROBAR CONEXIÓN",()->testRoku());
-        button(body,"GUARDAR Y VOLVER",()->{rokuIp=ipField.getText().toString().trim();showCatalog();});
+
+    private void showSendDialog(String suggestedUrl) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(suggestedUrl);
+        input.setHint("https://servidor/video.m3u8");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setPadding(18, 12, 18, 12);
+        input.setBackground(rounded(PANEL, 14));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(18, 8, 18, 4);
+        box.addView(input, new LinearLayout.LayoutParams(-1, 52));
+
+        new AlertDialog.Builder(this)
+            .setTitle("Enviar video al Roku")
+            .setMessage("Pega una URL directa MP4 o HLS (.m3u8). La dirección debe poder abrirse desde el televisor.")
+            .setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Enviar", (dialog, which) -> {
+                lastUrl = input.getText().toString().trim();
+                sendUrlToRoku(lastUrl);
+            })
+            .show();
     }
-    void testRoku(){
-        String ip=ipField.getText().toString().trim();if(ip.isEmpty()){toast("Introduce la IP del Roku");return;}
-        new Thread(()->{try{HttpURLConnection c=(HttpURLConnection)new URL("http://"+ip+":8060/query/device-info").openConnection();c.setConnectTimeout(4000);c.setReadTimeout(4000);int code=c.getResponseCode();runOnUiThread(()->toast(code==200?"Roku encontrado":"Respuesta del Roku: "+code));c.disconnect();}catch(Exception e){runOnUiThread(()->toast("No se pudo conectar. Revisa la IP y que ambos estén en la misma Wi-Fi."));}}).start();
+
+    private void sendUrlToRoku(String address) {
+        if (address.isEmpty() || !(address.startsWith("https://") || address.startsWith("http://"))) {
+            toast("Introduce una URL válida que comience con http:// o https://");
+            return;
+        }
+        if (rokuIp.isEmpty()) {
+            toast("Primero configura la IP del Roku");
+            showRokuDialog();
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL endpoint = new URL("http://" + rokuIp + ":8060/input");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(6000);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                String type = address.toLowerCase(Locale.ROOT).contains(".m3u8") ? "hls" : "video";
+                String body = "url=" + URLEncoder.encode(address, "UTF-8") + "&mediaType=" + type;
+                try (java.io.OutputStream stream = connection.getOutputStream()) {
+                    stream.write(body.getBytes("UTF-8"));
+                    stream.flush();
+                }
+                int code = connection.getResponseCode();
+                runOnUiThread(() -> toast(code >= 200 && code < 300 ? "Solicitud enviada al Roku" : "Roku respondió: " + code));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("No se pudo enviar. Comprueba la IP y la conexión local."));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
-    void sendToRoku(){
-        String url=urlField.getText().toString().trim();if(url.isEmpty()){toast("Pega primero el enlace del episodio");return;}
-        if(!(url.startsWith("http://")||url.startsWith("https://"))){toast("El enlace debe comenzar con http:// o https://");return;}
-        if(rokuIp.isEmpty()){showRoku();toast("Configura primero la IP del Roku");return;}
-        new Thread(()->{try{
-            URL endpoint=new URL("http://"+rokuIp+":8060/input");
-            HttpURLConnection c=(HttpURLConnection)endpoint.openConnection();c.setRequestMethod("POST");c.setDoOutput(true);c.setConnectTimeout(5000);c.setReadTimeout(5000);c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");
-            String type=url.toLowerCase(Locale.ROOT).contains(".m3u8")?"hls":"video";
-            String data="url="+java.net.URLEncoder.encode(url,"UTF-8")+"&mediaType="+type;
-            c.getOutputStream().write(data.getBytes("UTF-8"));int code=c.getResponseCode();c.disconnect();
-            runOnUiThread(()->toast(code>=200&&code<300?"Solicitud enviada al Roku":"Roku respondió: "+code));
-        }catch(Exception e){runOnUiThread(()->toast("No se pudo enviar. Comprueba la IP y la conexión."));}}).start();
+
+    private void toast(String value) {
+        Toast.makeText(this, value, Toast.LENGTH_LONG).show();
     }
-    void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override public void onBackPressed(){showCatalog();}
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            openSection(1);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.stopLoading();
+            web.setWebChromeClient(null);
+            web.setWebViewClient(null);
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
 }
