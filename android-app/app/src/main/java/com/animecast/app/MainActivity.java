@@ -1,58 +1,60 @@
 package com.animecast.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.Window;
-import android.view.inputmethod.InputMethodManager;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
+import java.io.ByteArrayInputStream;
+import java.util.HashMap;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private final int BG = Color.rgb(18, 20, 27);
-    private final int PANEL = Color.rgb(31, 35, 46);
-    private final int PURPLE = Color.rgb(119, 91, 220);
-    private final int WHITE = Color.WHITE;
-    private final int MUTED = Color.rgb(174, 180, 197);
+    private static final int BG = Color.rgb(18, 20, 27);
+    private static final int PANEL = Color.rgb(31, 35, 46);
+    private static final int PURPLE = Color.rgb(119, 91, 220);
+    private static final int WHITE = Color.WHITE;
+    private static final int MUTED = Color.rgb(174, 180, 197);
+    private static final String BASE = "https://animeav1.com";
 
     private LinearLayout root;
     private WebView web;
-    private TextView loadingText;
     private ProgressBar progress;
-    private String rokuIp = "";
-    private String lastUrl = "";
+    private TextView loadingText;
+    private TextView autoNextChip;
+    private View fullscreenView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private int savedSystemUi;
+    private int savedOrientation;
+    private boolean autoNext = true;
 
-    private static final String BASE = "https://anime-latino.com";
     private final String[][] sections = {
         {"Inicio", BASE + "/"},
-        {"Anime", BASE + "/animes/"},
-        {"Series", BASE + "/series/"},
-        {"Películas", BASE + "/peliculas/"},
-        {"Capítulos", BASE + "/capitulos/"},
-        {"En emisión", BASE + "/animes/?estado=emision"}
+        {"Catálogo", BASE + "/catalogo"},
+        {"Horario", BASE + "/horario"}
     };
 
     @Override
@@ -61,7 +63,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(BG);
         SharedPreferences prefs = getSharedPreferences("animecast", MODE_PRIVATE);
-        rokuIp = prefs.getString("roku_ip", "");
+        autoNext = prefs.getBoolean("auto_next", true);
         buildScreen();
         openSection(1);
     }
@@ -82,21 +84,24 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private TextView chip(String text) {
+        TextView t = label(text, 13, WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(14, 10, 14, 10);
+        t.setBackground(rounded(PANEL, 22));
+        return t;
+    }
+
     private void buildScreen() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         root.setPadding(12, 8, 12, 8);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
         TextView title = label("AnimeCast", 27, WHITE, true);
-        header.addView(title);
-        TextView subtitle = label("Catálogo completo · Anime, series, películas y capítulos", 12, MUTED, false);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
-        subtitleParams.topMargin = 2;
-        header.addView(subtitle, subtitleParams);
-        root.addView(header);
+        root.addView(title);
+        TextView subtitle = label("AnimeAV1 · Catálogo, episodios y reproducción", 12, MUTED, false);
+        root.addView(subtitle);
 
         HorizontalScrollView navScroll = new HorizontalScrollView(this);
         navScroll.setHorizontalScrollBarEnabled(false);
@@ -104,10 +109,7 @@ public class MainActivity extends Activity {
         nav.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < sections.length; i++) {
             final int index = i;
-            TextView item = label(sections[i][0], 13, WHITE, true);
-            item.setGravity(17);
-            item.setPadding(15, 10, 15, 10);
-            item.setBackground(rounded(PANEL, 24));
+            TextView item = chip(sections[i][0]);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.rightMargin = 7;
             p.topMargin = 10;
@@ -121,10 +123,9 @@ public class MainActivity extends Activity {
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
-        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PURPLE));
         root.addView(progress, new LinearLayout.LayoutParams(-1, 3));
 
-        loadingText = label("Conectando al catálogo…", 11, MUTED, false);
+        loadingText = label("Cargando AnimeAV1…", 11, MUTED, false);
         root.addView(loadingText, new LinearLayout.LayoutParams(-1, 18));
 
         web = new WebView(this);
@@ -136,7 +137,8 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setLoadsImagesAutomatically(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSupportMultipleWindows(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptCookie(true);
@@ -147,25 +149,59 @@ public class MainActivity extends Activity {
             public void onProgressChanged(WebView view, int value) {
                 progress.setProgress(value);
                 progress.setVisibility(value >= 100 ? View.GONE : View.VISIBLE);
-                loadingText.setText(value >= 100 ? "" : "Cargando catálogo… " + value + "%");
+                loadingText.setText(value >= 100 ? "" : "Cargando AnimeAV1… " + value + "%");
+            }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                showFullscreen(view, callback);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                hideFullscreen();
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, android.os.Message resultMsg) {
+                // Bloquea ventanas emergentes utilizadas por anuncios.
+                return false;
             }
         });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (isAdRequest(request.getUrl().toString())) {
+                    return emptyResponse();
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return handleNavigation(request.getUrl().toString());
+                String target = request.getUrl().toString();
+                if (isAdRequest(target)) return true;
+                return false;
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return handleNavigation(url);
+                if (isAdRequest(url)) return true;
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                installAutoNextScript();
+                installAdCleanupScript();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    loadingText.setText("No se pudo cargar la página. Comprueba tu conexión.");
+                    loadingText.setText("No se pudo cargar AnimeAV1. Comprueba la conexión.");
                 }
             }
         });
@@ -175,26 +211,89 @@ public class MainActivity extends Activity {
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setPadding(0, 8, 0, 2);
-        TextView roku = actionChip("Conectar Roku");
-        TextView send = actionChip("Enviar enlace");
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, 46, 1);
-        left.rightMargin = 6;
-        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, 46, 1);
-        right.leftMargin = 6;
-        footer.addView(roku, left);
-        footer.addView(send, right);
-        roku.setOnClickListener(v -> showRokuDialog());
-        send.setOnClickListener(v -> showSendDialog(""));
+
+        TextView mirror = chip("Duplicar pantalla");
+        autoNextChip = chip("");
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, 46, 1);
+        p1.rightMargin = 6;
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, 46, 1);
+        p2.leftMargin = 6;
+        footer.addView(mirror, p1);
+        footer.addView(autoNextChip, p2);
+        mirror.setOnClickListener(v -> openScreenMirroring());
+        autoNextChip.setOnClickListener(v -> toggleAutoNext());
         root.addView(footer);
 
+        updateAutoNextChip();
         setContentView(root);
     }
 
-    private TextView actionChip(String text) {
-        TextView t = label(text, 14, WHITE, true);
-        t.setGravity(17);
-        t.setBackground(rounded(PURPLE, 14));
-        return t;
+    private boolean isAdRequest(String address) {
+        String u = address.toLowerCase(Locale.ROOT);
+        String[] blockedHosts = {
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+            "adservice.google.com", "popads.net", "popcash.net", "propellerads.com",
+            "adsterra.com", "exoclick.com", "trafficjunky.net", "taboola.com",
+            "outbrain.com", "adnow.com", "juicyads.com", "monetag.com",
+            "hilltopads.net", "clickadu.com", "onclickads.net", "ad-maven.com"
+        };
+        for (String host : blockedHosts) {
+            if (u.contains(host)) return true;
+        }
+        return u.contains("/popunder/") || u.contains("/pop-up-ad/") ||
+               u.contains("/ads-banner/") || u.contains("/adserver/");
+    }
+
+    private WebResourceResponse emptyResponse() {
+        return new WebResourceResponse(
+            "text/plain", "UTF-8", 204, "No Content",
+            new HashMap<String, String>(),
+            new ByteArrayInputStream(new byte[0])
+        );
+    }
+
+    private void installAdCleanupScript() {
+        String js = "(function(){"
+            + "if(window.__animeCastAdCleanup)return;window.__animeCastAdCleanup=true;"
+            + "var selectors=['iframe[src*=doubleclick]','iframe[src*=popads]','iframe[src*=popcash]',"
+            + "'.adsbygoogle','.ad-container','.popup-ad','[class*=popunder]'];"
+            + "function clean(){selectors.forEach(function(s){try{document.querySelectorAll(s).forEach(function(e){e.remove();});}catch(x){}});}"
+            + "clean();new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});"
+            + "})();";
+        web.evaluateJavascript(js, null);
+    }
+
+    private void installAutoNextScript() {
+        String enabled = autoNext ? "true" : "false";
+        String js = "(function(){"
+            + "window.__animeCastAutoNextOn=" + enabled + ";"
+            + "if(window.__animeCastAutoNextInstalled)return;window.__animeCastAutoNextInstalled=true;"
+            + "function goNext(){if(!window.__animeCastAutoNextOn)return;"
+            + "var a=document.querySelector('a[rel=next],a.next-episode,a[aria-label*=siguiente i],a[title*=siguiente i]');"
+            + "if(!a){var links=[].slice.call(document.querySelectorAll('a[href]'));"
+            + "a=links.find(function(x){var t=(x.innerText||x.textContent||'').trim().toLowerCase();"
+            + "return /^(siguiente|siguiente episodio|próximo episodio|next|next episode)$/.test(t);});}"
+            + "if(a&&a.href&&a.href!==location.href){location.href=a.href;}}"
+            + "document.addEventListener('ended',function(e){if(e.target&&e.target.tagName==='VIDEO')goNext();},true);"
+            + "window.addEventListener('message',function(e){try{var s=JSON.stringify(e.data).toLowerCase();"
+            + "if(s.indexOf('ended')>=0||s.indexOf('playbackcomplete')>=0||s.indexOf('video_end')>=0)goNext();}catch(x){}});"
+            + "})();";
+        web.evaluateJavascript(js, null);
+    }
+
+    private void toggleAutoNext() {
+        autoNext = !autoNext;
+        getSharedPreferences("animecast", MODE_PRIVATE).edit().putBoolean("auto_next", autoNext).apply();
+        updateAutoNextChip();
+        if (web != null) {
+            web.evaluateJavascript("window.__animeCastAutoNextOn=" + (autoNext ? "true" : "false") + ";", null);
+        }
+    }
+
+    private void updateAutoNextChip() {
+        if (autoNextChip != null) {
+            autoNextChip.setText("Auto-siguiente: " + (autoNext ? "Sí" : "No"));
+        }
     }
 
     private void openSection(int index) {
@@ -203,137 +302,57 @@ public class MainActivity extends Activity {
         web.loadUrl(sections[index][1]);
     }
 
-    private boolean handleNavigation(String address) {
-        String lower = address.toLowerCase(Locale.ROOT);
-        String clean = lower.split("\\?")[0].split("#")[0];
-        if (clean.endsWith(".m3u8") || clean.endsWith(".mp4")) {
-            showSendDialog(address);
-            return true;
-        }
-        return false;
-    }
-
-    private void showRokuDialog() {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setText(rokuIp);
-        input.setHint("192.168.1.50");
-        input.setInputType( android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI );
-        input.setTextColor(WHITE);
-        input.setHintTextColor(MUTED);
-        input.setPadding(18, 12, 18, 12);
-        input.setBackground(rounded(PANEL, 14));
-
-        LinearLayout box = new LinearLayout(this);
-        box.setPadding(18, 8, 18, 4);
-        box.addView(input, new LinearLayout.LayoutParams(-1, 52));
-
-        new AlertDialog.Builder(this)
-            .setTitle("Conectar con Roku")
-            .setMessage("Escribe la IP que aparece en Ajustes > Red > Acerca de.")
-            .setView(box)
-            .setNegativeButton("Cancelar", null)
-            .setNeutralButton("Probar", (dialog, which) -> testRoku(input.getText().toString().trim()))
-            .setPositiveButton("Guardar", (dialog, which) -> {
-                rokuIp = input.getText().toString().trim();
-                getSharedPreferences("animecast", MODE_PRIVATE).edit().putString("roku_ip", rokuIp).apply();
-                toast(rokuIp.isEmpty() ? "IP borrada" : "IP del Roku guardada");
-            })
-            .show();
-    }
-
-    private void testRoku(String ip) {
-        if (ip.isEmpty()) {
-            toast("Introduce la IP del Roku");
-            return;
-        }
-        new Thread(() -> {
-            HttpURLConnection connection = null;
+    private void openScreenMirroring() {
+        Toast.makeText(this, "Selecciona tu Roku en la pantalla inalámbrica. Esto duplica la pantalla del teléfono.", Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent("android.settings.WIFI_DISPLAY_SETTINGS"));
+        } catch (Exception first) {
             try {
-                URL endpoint = new URL("http://" + ip + ":8060/query/device-info");
-                connection = (HttpURLConnection) endpoint.openConnection();
-                connection.setConnectTimeout(4500);
-                connection.setReadTimeout(4500);
-                int code = connection.getResponseCode();
-                runOnUiThread(() -> toast(code == 200 ? "Roku encontrado" : "Respuesta del Roku: " + code));
-            } catch (Exception e) {
-                runOnUiThread(() -> toast("No se pudo conectar. Revisa la IP y que ambos estén en la misma red."));
-            } finally {
-                if (connection != null) connection.disconnect();
+                startActivity(new Intent(Settings.ACTION_CAST_SETTINGS));
+            } catch (Exception second) {
+                Toast.makeText(this, "Este Android no expone el menú de pantalla inalámbrica.", Toast.LENGTH_LONG).show();
             }
-        }).start();
+        }
     }
 
-    private void showSendDialog(String suggestedUrl) {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setText(suggestedUrl);
-        input.setHint("https://servidor/video.m3u8");
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        input.setTextColor(WHITE);
-        input.setHintTextColor(MUTED);
-        input.setPadding(18, 12, 18, 12);
-        input.setBackground(rounded(PANEL, 14));
-
-        LinearLayout box = new LinearLayout(this);
-        box.setPadding(18, 8, 18, 4);
-        box.addView(input, new LinearLayout.LayoutParams(-1, 52));
-
-        new AlertDialog.Builder(this)
-            .setTitle("Enviar video al Roku")
-            .setMessage("Pega una URL directa MP4 o HLS (.m3u8). La dirección debe poder abrirse desde el televisor.")
-            .setView(box)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Enviar", (dialog, which) -> {
-                lastUrl = input.getText().toString().trim();
-                sendUrlToRoku(lastUrl);
-            })
-            .show();
-    }
-
-    private void sendUrlToRoku(String address) {
-        if (address.isEmpty() || !(address.startsWith("https://") || address.startsWith("http://"))) {
-            toast("Introduce una URL válida que comience con http:// o https://");
+    private void showFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
+        if (fullscreenView != null) {
+            callback.onCustomViewHidden();
             return;
         }
-        if (rokuIp.isEmpty()) {
-            toast("Primero configura la IP del Roku");
-            showRokuDialog();
-            return;
-        }
-        new Thread(() -> {
-            HttpURLConnection connection = null;
-            try {
-                URL endpoint = new URL("http://" + rokuIp + ":8060/input");
-                connection = (HttpURLConnection) endpoint.openConnection();
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setConnectTimeout(6000);
-                connection.setReadTimeout(6000);
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-                String type = address.toLowerCase(Locale.ROOT).contains(".m3u8") ? "hls" : "video";
-                String body = "url=" + URLEncoder.encode(address, "UTF-8") + "&mediaType=" + type;
-                try (java.io.OutputStream stream = connection.getOutputStream()) {
-                    stream.write(body.getBytes("UTF-8"));
-                    stream.flush();
-                }
-                int code = connection.getResponseCode();
-                runOnUiThread(() -> toast(code >= 200 && code < 300 ? "Solicitud enviada al Roku" : "Roku respondió: " + code));
-            } catch (Exception e) {
-                runOnUiThread(() -> toast("No se pudo enviar. Comprueba la IP y la conexión local."));
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
-        }).start();
+        fullscreenView = view;
+        fullscreenCallback = callback;
+        savedSystemUi = getWindow().getDecorView().getSystemUiVisibility();
+        savedOrientation = getRequestedOrientation();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        );
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        decor.addView(view, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void toast(String value) {
-        Toast.makeText(this, value, Toast.LENGTH_LONG).show();
+    private void hideFullscreen() {
+        if (fullscreenView == null) return;
+        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        decor.removeView(fullscreenView);
+        fullscreenView = null;
+        getWindow().getDecorView().setSystemUiVisibility(savedSystemUi);
+        setRequestedOrientation(savedOrientation);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (fullscreenCallback != null) fullscreenCallback.onCustomViewHidden();
+        fullscreenCallback = null;
     }
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
+        if (fullscreenView != null) {
+            hideFullscreen();
+        } else if (web != null && web.canGoBack()) {
             web.goBack();
         } else {
             openSection(1);
@@ -342,6 +361,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (fullscreenView != null) hideFullscreen();
         if (web != null) {
             web.stopLoading();
             web.setWebChromeClient(null);
