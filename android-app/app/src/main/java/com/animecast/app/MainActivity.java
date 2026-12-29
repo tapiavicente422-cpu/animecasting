@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
                 captureMedia(address, mime, page, null);
             }
         }, "AnimeCastBridge");
-        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        // Usa la capa predeterminada de Android; evita forzar una capa HW en WebView al iniciar.
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
