@@ -388,7 +388,7 @@ public class PlaybackQueueService extends Service {
         String playbackUrl = media.url;
         if ("hls".equalsIgnoreCase(media.format)) {
             try {
-                if (hlsProxy == null) hlsProxy = new HlsProxyServer();
+                if (hlsProxy == null) hlsProxy = new HlsProxyServer(rokuIp);
                 if (!hlsProxy.isRunning()) hlsProxy.start();
                 playbackUrl = hlsProxy.proxyUrl(media.url, media.referer);
                 if (playbackUrl == null) return false;
