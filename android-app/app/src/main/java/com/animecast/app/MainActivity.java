@@ -204,7 +204,6 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 detectCurrentEpisode(url);
-                installAutoNextScript();
                 installAdCleanupScript();
             }
 
@@ -283,27 +282,9 @@ public class MainActivity extends Activity {
             + "try{if(window.Notification&&Notification.requestPermission){Notification.requestPermission=function(){return Promise.resolve('denied');};}}catch(e){}"
             + "var selectors=['iframe[src*=doubleclick]','iframe[src*=popads]','iframe[src*=popcash]',"
             + "'.adsbygoogle','.ad-container','.popup-ad','.popunder','.ad-banner','.ads-banner',"
-            + "[id^='ad_'],[id^='ads-'],[class^='advert-'],[class*=' popunder']'];"
+            + "'[id^=ad_]','[id^=ads-]','[class^=advert-]','[class*=popunder]'];"
             + "function clean(){selectors.forEach(function(s){try{document.querySelectorAll(s).forEach(function(e){e.remove();});}catch(x){}});}"
             + "clean();new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});"
-            + "})();";
-        web.evaluateJavascript(js, null);
-    }
-
-    private void installAutoNextScript() {
-        String enabled = autoNext ? "true" : "false";
-        String js = "(function(){"
-            + "window.__animeCastAutoNextOn=" + enabled + ";"
-            + "if(window.__animeCastAutoNextInstalled)return;window.__animeCastAutoNextInstalled=true;"
-            + "function goNext(){if(!window.__animeCastAutoNextOn)return;"
-            + "var a=document.querySelector('a[rel=next],a.next-episode,a[aria-label*=siguiente i],a[title*=siguiente i]');"
-            + "if(!a){var links=[].slice.call(document.querySelectorAll('a[href]'));"
-            + "a=links.find(function(x){var t=(x.innerText||x.textContent||'').trim().toLowerCase();"
-            + "return /^(siguiente|siguiente episodio|próximo episodio|next|next episode)$/.test(t);});}"
-            + "if(a&&a.href&&a.href!==location.href){location.href=a.href;}}"
-            + "document.addEventListener('ended',function(e){if(e.target&&e.target.tagName==='VIDEO')goNext();},true);"
-            + "window.addEventListener('message',function(e){try{var s=JSON.stringify(e.data).toLowerCase();"
-            + "if(s.indexOf('ended')>=0||s.indexOf('playbackcomplete')>=0||s.indexOf('video_end')>=0)goNext();}catch(x){}});"
             + "})();";
         web.evaluateJavascript(js, null);
     }
