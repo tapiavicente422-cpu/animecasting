@@ -34,6 +34,13 @@ sub playLaunchArgs(args as Object)
     if args.DoesExist("streamformat") then streamFormat = LCase(args.streamformat)
     if args.DoesExist("videoFormat") then streamFormat = LCase(args.videoFormat)
 
+    referer = ""
+    cookie = ""
+    userAgent = ""
+    if args.DoesExist("referer") then referer = args.referer
+    if args.DoesExist("cookie") then cookie = args.cookie
+    if args.DoesExist("userAgent") then userAgent = args.userAgent
+
     if mediaUrl = "" then
         m.status.visible = true
         m.status.text = "AnimeCast: no se recibió una dirección de video."
@@ -48,6 +55,12 @@ sub playLaunchArgs(args as Object)
     else
         content.streamFormat = "hls"
     end if
+
+    headers = []
+    if referer <> "" then headers.Push("Referer: " + referer)
+    if userAgent <> "" then headers.Push("User-Agent: " + userAgent)
+    if cookie <> "" then headers.Push("Cookie: " + cookie)
+    if headers.Count() > 0 then content.httpHeaders = headers
 
     m.status.visible = true
     m.status.text = "Conectando: " + mediaTitle + " (" + content.streamFormat + ")"
