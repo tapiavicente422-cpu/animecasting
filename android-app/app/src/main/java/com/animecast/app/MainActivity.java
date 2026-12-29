@@ -173,15 +173,16 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, android.os.Message resultMsg) {
-                // Bloquea ventanas emergentes utilizadas por anuncios.
-                return false;
+                // Bloqueador independiente: nunca crea ventanas emergentes para anuncios.
+                return PopupAdBlocker.blockNewWindow();
             }
         });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (isAdRequest(request.getUrl().toString())) {
+                String target = request.getUrl().toString();
+                if (PopupAdBlocker.shouldBlock(target) || isAdRequest(target)) {
                     return emptyResponse();
                 }
                 return super.shouldInterceptRequest(view, request);
@@ -190,7 +191,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String target = request.getUrl().toString();
-                if (isAdRequest(target)) return true;
+                if (PopupAdBlocker.shouldBlock(target) || isAdRequest(target)) return true;
                 // Mantiene la navegación principal dentro de AnimeAV1. Los reproductores
                 // externos incrustados siguen cargando en sus iframes.
                 if (request.isForMainFrame() && !isAnimeAv1Page(target)) return true;
@@ -199,7 +200,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (isAdRequest(url)) return true;
+                if (PopupAdBlocker.shouldBlock(url) || isAdRequest(url)) return true;
                 if (!isAnimeAv1Page(url)) return true;
                 return false;
             }
@@ -308,6 +309,7 @@ public class MainActivity extends Activity {
             + "clean();new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});"
             + "})();";
         web.evaluateJavascript(js, null);
+        PopupAdBlocker.install(web);
     }
 
     private void detectCurrentEpisode(String pageUrl) {
