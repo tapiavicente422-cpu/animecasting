@@ -1,8 +1,11 @@
 sub init()
     m.video = m.top.findNode("video")
     m.status = m.top.findNode("status")
+    m.status.visible = true
+    m.status.text = "AnimeCast Receiver listo. Esperando video..."
     m.video.observeField("state", "onVideoState")
     m.top.observeField("launchArgs", "onLaunchArgs")
+
     if m.top.launchArgs <> invalid then
         playLaunchArgs(m.top.launchArgs)
     end if
@@ -15,16 +18,22 @@ sub onLaunchArgs()
 end sub
 
 sub playLaunchArgs(args as Object)
+    if args = invalid then return
+
     mediaUrl = ""
     mediaTitle = "AnimeCast"
     streamFormat = "hls"
 
     if args.DoesExist("mediaUrl") then mediaUrl = args.mediaUrl
+    if mediaUrl = "" and args.DoesExist("mediaurl") then mediaUrl = args.mediaurl
     if args.DoesExist("videoName") then mediaTitle = args.videoName
+    if args.DoesExist("videoname") then mediaTitle = args.videoname
     if args.DoesExist("streamFormat") then streamFormat = LCase(args.streamFormat)
+    if args.DoesExist("streamformat") then streamFormat = LCase(args.streamformat)
     if args.DoesExist("videoFormat") then streamFormat = LCase(args.videoFormat)
 
     if mediaUrl = "" then
+        m.status.visible = true
         m.status.text = "AnimeCast: no se recibió una dirección de video."
         return
     end if
@@ -38,6 +47,7 @@ sub playLaunchArgs(args as Object)
         content.streamFormat = "hls"
     end if
 
+    m.status.visible = true
     m.status.text = "Conectando: " + mediaTitle
     m.video.content = content
     m.video.control = "play"
