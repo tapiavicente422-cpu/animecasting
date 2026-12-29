@@ -1,6 +1,8 @@
 name: Build AnimeCast APK
 on:
   push:
+    branches:
+      - '**'
     paths:
       - '.github/workflows/build-apk.yml'
       - 'android-app/**'
