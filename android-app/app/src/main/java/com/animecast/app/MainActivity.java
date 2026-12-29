@@ -3,6 +3,7 @@ package com.animecast.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.os.Build;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
@@ -55,6 +56,8 @@ public class MainActivity extends Activity {
     private int savedOrientation;
     private boolean autoNext = true;
     private String rokuIp = "";
+    private String currentAnimeSlug = "";
+    private int currentEpisodeNumber = -1;
 
     private final String[][] sections = {
         {"Inicio", BASE + "/"},
@@ -200,6 +203,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                detectCurrentEpisode(url);
                 installAutoNextScript();
                 installAdCleanupScript();
             }
@@ -218,15 +222,20 @@ public class MainActivity extends Activity {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setPadding(0, 8, 0, 2);
 
-        TextView roku = chip("Conectar Roku");
+        TextView roku = chip("IP Roku");
+        TextView cast = chip("CAST");
         autoNextChip = chip("");
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, 46, 1);
-        p1.rightMargin = 6;
+        p1.rightMargin = 4;
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, 46, 1);
-        p2.leftMargin = 6;
+        p2.leftMargin = 4; p2.rightMargin = 4;
+        LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(0, 46, 1);
+        p3.leftMargin = 4;
         footer.addView(roku, p1);
-        footer.addView(autoNextChip, p2);
+        footer.addView(cast, p2);
+        footer.addView(autoNextChip, p3);
         roku.setOnClickListener(v -> showRokuDialog());
+        cast.setOnClickListener(v -> castCurrentEpisode());
         autoNextChip.setOnClickListener(v -> toggleAutoNext());
         root.addView(footer);
 
@@ -235,19 +244,28 @@ public class MainActivity extends Activity {
     }
 
     private boolean isAdRequest(String address) {
-        String u = address.toLowerCase(Locale.ROOT);
-        String[] blockedHosts = {
-            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-            "adservice.google.com", "popads.net", "popcash.net", "propellerads.com",
-            "adsterra.com", "exoclick.com", "trafficjunky.net", "taboola.com",
-            "outbrain.com", "adnow.com", "juicyads.com", "monetag.com",
-            "hilltopads.net", "clickadu.com", "onclickads.net", "ad-maven.com"
-        };
-        for (String host : blockedHosts) {
-            if (u.contains(host)) return true;
+        String u = address == null ? "" : address.toLowerCase(Locale.ROOT);
+        String host = "";
+        try { host = Uri.parse(u).getHost(); } catch (Exception ignored) {}
+        if (host != null) {
+            String[] blockedHosts = {
+                "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+                "adservice.google.com", "popads.net", "popcash.net", "propellerads.com",
+                "adsterra.com", "exoclick.com", "trafficjunky.net", "taboola.com",
+                "outbrain.com", "adnow.com", "juicyads.com", "monetag.com",
+                "hilltopads.net", "clickadu.com", "onclickads.net", "ad-maven.com",
+                "trafficstars.com", "bidvertiser.com", "revcontent.com", "mgid.com",
+                "pushhouse.com", "pushwelcome.com", "admaven.com", "adf.ly",
+                "zeroredirect.com", " redirect.zone"
+            };
+            for (String domain : blockedHosts) {
+                domain = domain.trim();
+                if (!domain.isEmpty() && (host.equals(domain) || host.endsWith("." + domain))) return true;
+            }
         }
         return u.contains("/popunder/") || u.contains("/pop-up-ad/") ||
-               u.contains("/ads-banner/") || u.contains("/adserver/");
+               u.contains("/ads-banner/") || u.contains("/adserver/") ||
+               u.contains("/advertisement/") || u.contains("/banner-ad/");
     }
 
     private WebResourceResponse emptyResponse() {
@@ -261,8 +279,11 @@ public class MainActivity extends Activity {
     private void installAdCleanupScript() {
         String js = "(function(){"
             + "if(window.__animeCastAdCleanup)return;window.__animeCastAdCleanup=true;"
+            + "try{window.open=function(){return null;};}catch(e){}"
+            + "try{if(window.Notification&&Notification.requestPermission){Notification.requestPermission=function(){return Promise.resolve('denied');};}}catch(e){}"
             + "var selectors=['iframe[src*=doubleclick]','iframe[src*=popads]','iframe[src*=popcash]',"
-            + "'.adsbygoogle','.ad-container','.popup-ad','[class*=popunder]'];"
+            + "'.adsbygoogle','.ad-container','.popup-ad','.popunder','.ad-banner','.ads-banner',"
+            + "[id^='ad_'],[id^='ads-'],[class^='advert-'],[class*=' popunder']'];"
             + "function clean(){selectors.forEach(function(s){try{document.querySelectorAll(s).forEach(function(e){e.remove();});}catch(x){}});}"
             + "clean();new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});"
             + "})();";
@@ -285,6 +306,47 @@ public class MainActivity extends Activity {
             + "if(s.indexOf('ended')>=0||s.indexOf('playbackcomplete')>=0||s.indexOf('video_end')>=0)goNext();}catch(x){}});"
             + "})();";
         web.evaluateJavascript(js, null);
+    }
+
+    private void detectCurrentEpisode(String pageUrl) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("/media/([a-zA-Z0-9-]+)/([0-9]+)/?")
+                .matcher(Uri.parse(pageUrl).getPath() == null ? "" : Uri.parse(pageUrl).getPath());
+            if (m.find()) {
+                currentAnimeSlug = m.group(1);
+                currentEpisodeNumber = Integer.parseInt(m.group(2));
+                loadingText.setText("Episodio detectado: " + currentAnimeSlug + " · " + currentEpisodeNumber);
+            } else {
+                currentAnimeSlug = "";
+                currentEpisodeNumber = -1;
+            }
+        } catch (Exception ignored) {
+            currentAnimeSlug = "";
+            currentEpisodeNumber = -1;
+        }
+    }
+
+    private void castCurrentEpisode() {
+        if (rokuIp == null || rokuIp.trim().isEmpty()) {
+            Toast.makeText(this, "Primero guarda la IP del Roku", Toast.LENGTH_LONG).show();
+            showRokuDialog();
+            return;
+        }
+        if (currentAnimeSlug.isEmpty() || currentEpisodeNumber < 1) {
+            Toast.makeText(this, "Abre primero la página de un episodio de AnimeAV1", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(this, PlaybackQueueService.class);
+        intent.setAction(PlaybackQueueService.ACTION_START);
+        intent.putExtra(PlaybackQueueService.EXTRA_IP, rokuIp);
+        intent.putExtra(PlaybackQueueService.EXTRA_SLUG, currentAnimeSlug);
+        intent.putExtra(PlaybackQueueService.EXTRA_EPISODE, currentEpisodeNumber);
+        intent.putExtra(PlaybackQueueService.EXTRA_AUTO_NEXT, autoNext);
+        intent.putExtra(PlaybackQueueService.EXTRA_TITLE, currentAnimeSlug.replace('-', ' '));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
+        else startService(intent);
+        Toast.makeText(this, "Enviando episodio a Media Assistant en Roku…", Toast.LENGTH_LONG).show();
     }
 
     private void toggleAutoNext() {
@@ -323,7 +385,7 @@ public class MainActivity extends Activity {
         box.addView(input, new LinearLayout.LayoutParams(-1, 52));
         new AlertDialog.Builder(this)
             .setTitle("Conectar con Roku")
-            .setMessage("Escribe la IP local del televisor. El teléfono y el Roku deben estar en la misma red.")
+            .setMessage("Escribe la IP local del Roku donde tienes instalado Media Assistant. El teléfono y el Roku deben estar en la misma red.")
             .setView(box)
             .setNegativeButton("Cancelar", null)
             .setNeutralButton("Probar", (d, w) -> testRoku(input.getText().toString().trim()))
@@ -358,19 +420,6 @@ public class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         }).start();
-    }
-
-    private void openScreenMirroring() {
-        Toast.makeText(this, "Selecciona tu Roku en la pantalla inalámbrica. Esto duplica la pantalla del teléfono.", Toast.LENGTH_LONG).show();
-        try {
-            startActivity(new Intent("android.settings.WIFI_DISPLAY_SETTINGS"));
-        } catch (Exception first) {
-            try {
-                startActivity(new Intent(Settings.ACTION_CAST_SETTINGS));
-            } catch (Exception second) {
-                Toast.makeText(this, "Este Android no expone el menú de pantalla inalámbrica.", Toast.LENGTH_LONG).show();
-            }
-        }
     }
 
     private void showFullscreen(View view, WebChromeClient.CustomViewCallback callback) {
