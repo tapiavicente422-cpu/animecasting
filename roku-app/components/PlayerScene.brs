@@ -23,6 +23,7 @@ sub playLaunchArgs(args as Object)
     mediaUrl = ""
     mediaTitle = "AnimeCast"
     streamFormat = "hls"
+    httpReferer = ""
 
     if args.DoesExist("mediaUrl") then mediaUrl = args.mediaUrl
     if mediaUrl = "" and args.DoesExist("mediaurl") then mediaUrl = args.mediaurl
@@ -31,6 +32,8 @@ sub playLaunchArgs(args as Object)
     if args.DoesExist("streamFormat") then streamFormat = LCase(args.streamFormat)
     if args.DoesExist("streamformat") then streamFormat = LCase(args.streamformat)
     if args.DoesExist("videoFormat") then streamFormat = LCase(args.videoFormat)
+    if args.DoesExist("httpReferer") then httpReferer = args.httpReferer
+    if httpReferer = "" and args.DoesExist("httpreferer") then httpReferer = args.httpreferer
 
     if mediaUrl = "" then
         m.status.visible = true
@@ -46,6 +49,10 @@ sub playLaunchArgs(args as Object)
     else
         content.streamFormat = "hls"
     end if
+
+    headers = ["User-Agent:Mozilla/5.0 (Roku; AnimeCast)"]
+    if httpReferer <> "" then headers.Push("Referer:" + httpReferer)
+    content.HttpHeaders = headers
 
     m.status.visible = true
     m.status.text = "Conectando: " + mediaTitle
