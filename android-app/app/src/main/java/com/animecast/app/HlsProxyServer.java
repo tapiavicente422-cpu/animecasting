@@ -18,6 +18,9 @@ final class HlsProxyServer {
     private ServerSocket server;
     private Thread acceptThread;
     private String localIp;
+    private final String rokuIp;
+
+    HlsProxyServer(String rokuIp) { this.rokuIp = rokuIp; }
 
     synchronized void start() throws IOException {
         if (running) return;
@@ -53,7 +56,7 @@ final class HlsProxyServer {
 
     private String findLocalIp() throws IOException {
         try (DatagramSocket socket = new DatagramSocket()) {
-            socket.connect(InetAddress.getByName("192.0.2.1"), 9);
+            socket.connect(InetAddress.getByName(rokuIp), 8060);
             return socket.getLocalAddress().getHostAddress();
         }
     }
