@@ -99,7 +99,7 @@ public class PlaybackQueueService extends Service {
             channelId = detectMediaAssistantChannel();
             ResolvedMedia first = resolveEpisode(currentEpisode);
             if (first == null) {
-                updateNotification("No encontré una fuente compatible para el episodio " + currentEpisode);
+                updateNotification("No hay una fuente directa accesible para el episodio " + currentEpisode + ". El Roku no puede abrir páginas de reproductor ni enlaces que exijan cabeceras.");
                 sleep(8000);
                 return;
             }
@@ -119,6 +119,7 @@ public class PlaybackQueueService extends Service {
 
             long lastPosition = -1;
             long lastSeenPlaying = System.currentTimeMillis();
+            boolean startupWarningShown = false;
             int stalledCycles = 0;
 
             while (running.get()) {
@@ -164,9 +165,14 @@ public class PlaybackQueueService extends Service {
 
                     lastPosition = state.positionMs;
                 } else {
-                    // Si el reproductor todavía no informa play, no se inventa un cambio de episodio.
-                    if (System.currentTimeMillis() - lastSeenPlaying > 10 * 60 * 1000L) {
-                        updateNotification("Media Assistant no informa reproducción activa.");
+                    // Distingue una orden recibida de una reproducción que realmente arrancó.
+                    long waited = System.currentTimeMillis() - lastSeenPlaying;
+                    if (!startupWarningShown && waited > 45000L) {
+                        updateNotification("Roku recibió el enlace, pero el video no inició. La fuente puede estar bloqueada o usar un formato no compatible.");
+                        startupWarningShown = true;
+                    }
+                    if (waited > 10 * 60 * 1000L) {
+                        updateNotification("Media Assistant no inició la reproducción después de 10 minutos.");
                         break;
                     }
                 }
@@ -205,29 +211,27 @@ public class PlaybackQueueService extends Service {
         if (html == null || html.isEmpty()) return null;
 
         List<Source> sources = parseSources(html);
-        // Elegir primero fuentes directas sin cabeceras especiales.
-        for (Source source : sources) {
-            if ("PDrain".equalsIgnoreCase(source.server)) {
-                ResolvedMedia media = resolvePixeldrain(source.url, episode);
-                if (media != null) return media;
-            }
-        }
-        for (Source source : sources) {
-            if ("HLS".equalsIgnoreCase(source.server)) {
-                ResolvedMedia media = resolveZilla(source.url, episode);
-                if (media != null) return media;
-            }
-        }
-        for (Source source : sources) {
-            if ("MP4Upload".equalsIgnoreCase(source.server)) {
-                ResolvedMedia media = resolveMp4Upload(source.url, episode);
-                if (media != null) return media;
-            }
-        }
-        for (Source source : sources) {
-            if ("YourUpload".equalsIgnoreCase(source.server)) {
-                ResolvedMedia media = resolveYourUpload(source.url, episode);
-                if (media != null) return media;
+        // Priorizar archivos MP4 directos. HLS se prueba al final porque algunos
+        // servidores Zilla exigen Referer/Origin, cabeceras que Media Assistant
+        // no permite adjuntar al enlace enviado al Roku.
+        String[] priority = {"MP4Upload", "YourUpload", "PDrain", "HLS"};
+        for (String provider : priority) {
+            for (Source source : sources) {
+                if (!provider.equalsIgnoreCase(source.server)) continue;
+                ResolvedMedia candidate = null;
+                if ("PDrain".equalsIgnoreCase(provider)) {
+                    candidate = resolvePixeldrain(source.url, episode);
+                } else if ("HLS".equalsIgnoreCase(provider)) {
+                    candidate = resolveZilla(source.url, episode);
+                } else if ("MP4Upload".equalsIgnoreCase(provider)) {
+                    candidate = resolveMp4Upload(source.url, episode);
+                } else if ("YourUpload".equalsIgnoreCase(provider)) {
+                    candidate = resolveYourUpload(source.url, episode);
+                }
+
+                // Comprueba desde el teléfono que el enlace entregue video real
+                // sin depender de una página HTML, cookies o cabeceras especiales.
+                if (candidate != null && isDirectMediaReachable(candidate)) return candidate;
             }
         }
         return null;
@@ -235,14 +239,20 @@ public class PlaybackQueueService extends Service {
 
     private List<Source> parseSources(String html) {
         List<Source> result = new ArrayList<>();
-        Pattern pattern = Pattern.compile(
-            "\\{[^{}]*?server\\s*:\\s*[\"']([^\"']+)[\"'][^{}]*?url\\s*:\\s*[\"']((?:\\\\.|[^\"'])*)[\"'][^{}]*?\\}",
-            Pattern.DOTALL
-        );
-        Matcher matcher = pattern.matcher(html);
-        while (matcher.find()) {
-            String server = matcher.group(1).trim();
-            String url = unescape(matcher.group(2));
+        // Acepta objetos JavaScript con claves sin comillas y JSON con claves citadas.
+        // También tolera que "url" aparezca antes que "server".
+        Pattern objectPattern = Pattern.compile("\\{[^{}]*\\}", Pattern.DOTALL);
+        Pattern serverPattern = Pattern.compile("[\\\"']?server[\\\"']?\\\\s*:\\\\s*[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE);
+        Pattern urlPattern = Pattern.compile("[\\\"']?url[\\\"']?\\\\s*:\\\\s*[\\\"']((?:\\\\\\\\.|[^\\\"'])*)[\\\"']", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        Matcher objects = objectPattern.matcher(html);
+        while (objects.find()) {
+            String object = objects.group();
+            Matcher serverMatcher = serverPattern.matcher(object);
+            Matcher urlMatcher = urlPattern.matcher(object);
+            if (!serverMatcher.find() || !urlMatcher.find()) continue;
+
+            String server = serverMatcher.group(1).trim();
+            String url = unescape(urlMatcher.group(1).trim());
             if (url.startsWith("http://") || url.startsWith("https://")) {
                 result.add(new Source(server, url));
             }
@@ -262,7 +272,7 @@ public class PlaybackQueueService extends Service {
     private ResolvedMedia resolvePixeldrain(String embedUrl, int episode) {
         Matcher m = Pattern.compile("(?i)pixeldrain\\.(?:com|dev)/u/([A-Za-z0-9]+)").matcher(embedUrl);
         if (!m.find()) return null;
-        String direct = "https://pixeldrain.com/api/file/" + m.group(1);
+        String direct = "https://pixeldrain.com/api/file/" + m.group(1) + "?download";
         return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode);
     }
 
@@ -286,6 +296,52 @@ public class PlaybackQueueService extends Service {
         );
         if (direct == null) return null;
         return new ResolvedMedia(direct, "mp4", animeTitle + " · Episodio " + episode);
+    }
+
+    private boolean isDirectMediaReachable(ResolvedMedia media) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(media.url).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setInstanceFollowRedirects(true);
+            connection.setConnectTimeout(7000);
+            connection.setReadTimeout(7000);
+            connection.setRequestProperty("Range", "bytes=0-31");
+            connection.setRequestProperty("Accept",
+                "hls".equalsIgnoreCase(media.format)
+                    ? "application/vnd.apple.mpegurl,application/x-mpegURL,*/*"
+                    : "video/mp4,application/octet-stream,*/*");
+            // No se envía Referer: Roku Media Assistant tampoco permite configurar
+            // ese encabezado, por lo que una fuente que lo exige no servirá en la TV.
+            int code = connection.getResponseCode();
+            if (code != 200 && code != 206) {
+                Log.w(TAG, "Fuente rechazada por el servidor: HTTP " + code + " · " + media.url);
+                return false;
+            }
+
+            String type = connection.getContentType();
+            type = type == null ? "" : type.toLowerCase(Locale.ROOT);
+            try (InputStream in = connection.getInputStream()) {
+                byte[] sample = new byte[32];
+                int count = in.read(sample);
+                if ("hls".equalsIgnoreCase(media.format)) {
+                    String prefix = count > 0
+                        ? new String(sample, 0, count, StandardCharsets.UTF_8).trim()
+                        : "";
+                    return type.contains("mpegurl") || prefix.startsWith("#EXTM3U");
+                }
+
+                if (type.startsWith("video/") || type.contains("octet-stream")) return true;
+                // Algunas CDNs omiten el MIME correcto, pero conservan la firma ISO-BMFF.
+                return count >= 8 && sample[4] == 'f' && sample[5] == 't'
+                    && sample[6] == 'y' && sample[7] == 'p';
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Fuente no accesible directamente desde Roku: " + media.url, e);
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private String findFirst(String html, String... regexes) {
