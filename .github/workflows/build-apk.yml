@@ -3,7 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/build-apk.yml'
-      - 'AnimeCast-Android-Proyecto(1).zip'
+      - 'android-app/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,30 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project
-        run: |
-          mkdir -p source
-          unzip -q 'AnimeCast-Android-Proyecto(1).zip' -d source
-          echo "Project files:"
-          find source -maxdepth 4 -type f | sort | head -200
-      - name: Locate Android Gradle project
-        id: locate
-        shell: bash
-        run: |
-          WRAPPER="$(find source -type f -name gradlew -print -quit)"
-          if [ -n "$WRAPPER" ]; then
-            echo "project_dir=$(dirname "$WRAPPER")" >> "$GITHUB_OUTPUT"
-            echo "build_mode=wrapper" >> "$GITHUB_OUTPUT"
-          else
-            BUILD_FILE="$(find source -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit)"
-            if [ -n "$BUILD_FILE" ]; then
-              echo "project_dir=$(dirname "$BUILD_FILE")" >> "$GITHUB_OUTPUT"
-              echo "build_mode=gradle" >> "$GITHUB_OUTPUT"
-            else
-              echo "No Gradle Android project found in supplied ZIP."
-              exit 1
-            fi
-          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -47,37 +23,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Align Java and Kotlin JVM targets
-        run: |
-          cat > "$RUNNER_TEMP/align-jvm.gradle" <<'EOF'
-          gradle.projectsEvaluated {
-            allprojects {
-              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-                sourceCompatibility = '1.8'
-                targetCompatibility = '1.8'
-              }
-              tasks.configureEach { task ->
-                if (task.class.name.contains('KotlinCompile')) {
-                  task.kotlinOptions.jvmTarget = '1.8'
-                }
-              }
-            }
-          }
-          EOF
-      - name: Build debug APK
-        working-directory: ${{ steps.locate.outputs.project_dir }}
-        shell: bash
-        run: |
-          if [ "${{ steps.locate.outputs.build_mode }}" = "wrapper" ]; then
-            chmod +x ./gradlew
-            ./gradlew -I "$RUNNER_TEMP/align-jvm.gradle" assembleDebug
-          else
-            gradle -I "$RUNNER_TEMP/align-jvm.gradle" assembleDebug
-          fi
+      - name: Build AnimeCast
+        working-directory: android-app
+        run: gradle assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AnimeCast-debug-apk
-          path: source/**/build/outputs/apk/**/*.apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
