@@ -4,6 +4,8 @@ sub init()
     m.status.visible = true
     m.status.text = "AnimeCast Receiver listo. Esperando video..."
     m.video.observeField("state", "onVideoState")
+    m.video.observeField("bufferingStatus", "onBufferingStatus")
+    m.video.observeField("errorCode", "onVideoError")
     m.top.observeField("launchArgs", "onLaunchArgs")
 
     if m.top.launchArgs <> invalid then
@@ -48,9 +50,33 @@ sub playLaunchArgs(args as Object)
     end if
 
     m.status.visible = true
-    m.status.text = "Conectando: " + mediaTitle
+    m.status.text = "Conectando: " + mediaTitle + " (" + content.streamFormat + ")"
     m.video.content = content
     m.video.control = "play"
+end sub
+
+sub onBufferingStatus()
+    info = m.video.bufferingStatus
+    if info <> invalid and info.DoesExist("percentage") then
+        m.status.visible = true
+        m.status.text = "Cargando video: " + StrI(info.percentage) + "%"
+    end if
+end sub
+
+sub onVideoError()
+    if m.video.state = "error" then showVideoError()
+end sub
+
+sub showVideoError()
+    code = m.video.errorCode
+    message = m.video.errorMsg
+    details = m.video.errorStr
+
+    if message = invalid or message = "" then message = "Sin mensaje"
+    if details = invalid or details = "" then details = "Sin detalles"
+
+    m.status.visible = true
+    m.status.text = "Error Roku " + StrI(code) + ": " + message + " · " + details
 end sub
 
 sub onVideoState()
@@ -58,11 +84,10 @@ sub onVideoState()
     if state = "playing" then
         m.status.visible = false
     else if state = "error" then
-        m.status.visible = true
-        m.status.text = "No se pudo reproducir esta fuente. Prueba otro servidor."
+        showVideoError()
     else if state = "buffering" then
         m.status.visible = true
-        m.status.text = "Cargando video..."
+        m.status.text = "Preparando video..."
     else if state = "finished" then
         m.status.visible = true
         m.status.text = "Episodio terminado."
