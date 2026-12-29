@@ -266,7 +266,7 @@ public class PlaybackQueueService extends Service {
         String direct = embedUrl.replace("/play/" + m.group(1), "/m3u8/" + m.group(1));
         // Media Assistant no permite configurar Referer. Algunos servidores Zilla pueden rechazar
         // el enlace directo si exigen ese encabezado; si eso ocurre se prueba otro servidor.
-        return new ResolvedMedia(direct, "hls", animeTitle + " · Episodio " + episode);
+        return new ResolvedMedia(direct, "hls", animeTitle + " · Episodio " + episode, embedUrl);
     }
 
     private ResolvedMedia resolvePixeldrain(String embedUrl, int episode) {
