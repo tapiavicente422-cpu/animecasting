@@ -47,15 +47,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Align Java and Kotlin JVM targets
+        run: |
+          cat > "$RUNNER_TEMP/align-jvm.gradle" <<'EOF'
+          allprojects {
+            tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+              sourceCompatibility = '17'
+              targetCompatibility = '17'
+            }
+            tasks.configureEach { task ->
+              if (task.class.name.contains('KotlinCompile')) {
+                task.kotlinOptions.jvmTarget = '17'
+              }
+            }
+          }
+          EOF
       - name: Build debug APK
         working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
           if [ "${{ steps.locate.outputs.build_mode }}" = "wrapper" ]; then
             chmod +x ./gradlew
-            ./gradlew assembleDebug
+            ./gradlew -I "$RUNNER_TEMP/align-jvm.gradle" assembleDebug
           else
-            gradle assembleDebug
+            gradle -I "$RUNNER_TEMP/align-jvm.gradle" assembleDebug
           fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
