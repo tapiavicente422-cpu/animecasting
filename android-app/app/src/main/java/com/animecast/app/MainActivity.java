@@ -144,6 +144,9 @@ public class MainActivity extends Activity {
         root.addView(title);
         TextView subtitle = label("AnimeAV1 · Catálogo, episodios y reproducción", 12, MUTED, false);
         root.addView(subtitle);
+        TextView browserButton = chip("Navegador Roku");
+        root.addView(browserButton, new LinearLayout.LayoutParams(-1, 44));
+        browserButton.setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)));
 
         HorizontalScrollView navScroll = new HorizontalScrollView(this);
         navScroll.setHorizontalScrollBarEnabled(false);
