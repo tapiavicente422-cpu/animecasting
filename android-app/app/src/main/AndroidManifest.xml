@@ -4,15 +4,21 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <application android:theme="@android:style/Theme.Material.NoActionBar"
-        android:label="AnimeCast" android:usesCleartextTraffic="true">
-        <activity android:name=".BrowserActivity" android:exported="true" />
-        <activity android:name=".MainActivity" android:exported="true">
+    <application
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:label="AnimeCast Browser"
+        android:usesCleartextTraffic="true"
+        android:hardwareAccelerated="true">
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="true"
+            android:configChanges="keyboardHidden|orientation|screenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".MainActivity" android:exported="false" />
         <service android:name=".PlaybackQueueService" android:exported="false" android:stopWithTask="false" />
     </application>
 </manifest>
