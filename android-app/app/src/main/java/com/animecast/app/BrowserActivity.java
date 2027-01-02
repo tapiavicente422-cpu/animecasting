@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.InetAddress;
 import java.net.URL;
 import java.net.HttpURLConnection;
 import java.net.URLEncoder;
@@ -40,7 +41,11 @@ public class BrowserActivity extends Activity {
     private final Runnable frameTask = new Runnable() {
         @Override public void run() {
             if (!running || web == null) return;
-            captureFrame();
+            try {
+                captureFrame();
+            } catch (Exception e) {
+                runOnUiThread(() -> status.setText("Error al capturar pantalla: " + e.getClass().getSimpleName()));
+            }
             handler.postDelayed(this, 650);
         }
     };
@@ -172,12 +177,15 @@ public class BrowserActivity extends Activity {
     private void startServer() {
         new Thread(() -> {
             try {
-                server = new ServerSocket(8765);
+                server = new ServerSocket(8765, 10, InetAddress.getByName("0.0.0.0"));
+                runOnUiThread(() -> status.setText(status.getText() + " · servidor activo"));
                 while (running) {
                     Socket client = server.accept();
                     new Thread(() -> handle(client)).start();
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception error) {
+                runOnUiThread(() -> status.setText("Error del servidor: " + error.getClass().getSimpleName() + " · " + error.getMessage()));
+            }
         }, "RokuBrowserServer").start();
     }
 
@@ -192,10 +200,20 @@ public class BrowserActivity extends Activity {
             String[] parts = request.split(" ");
             String path = parts.length > 1 ? parts[1] : "/";
             BufferedOutputStream out = new BufferedOutputStream(socket.getOutputStream());
-            if (path.startsWith("/frame.jpg")) {
+            if (path.startsWith("/health")) {
+                byte[] body = ("AnimeCast server OK; frameBytes=" + latestFrame.length).getBytes("UTF-8");
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                out.write(body);
+            } else if (path.startsWith("/frame.jpg")) {
                 byte[] data = latestFrame;
-                out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\nContent-Length: " + data.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
-                out.write(data);
+                if (data.length == 0) {
+                    byte[] body = "Frame not ready".getBytes("UTF-8");
+                    out.write(("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                    out.write(body);
+                } else {
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\nContent-Length: " + data.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                    out.write(data);
+                }
             } else {
                 if (path.startsWith("/control?")) {
                     int p = path.indexOf("key=");
