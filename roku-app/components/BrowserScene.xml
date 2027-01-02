@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="BrowserScene" extends="Scene">
+    <interface>
+        <field id="launchArgs" type="assocarray" />
+    </interface>
+    <children>
+        <Poster id="browserImage" width="1280" height="720" translation="[0,0]" />
+        <Rectangle width="1280" height="42" translation="[0,0]" color="0x10131BCC" />
+        <Label id="status" text="Esperando celular..." width="1200" height="38" translation="[30,2]" />
+        <Timer id="refreshTimer" repeat="true" duration="0.65" />
+    </children>
+    <script type="text/brightscript" uri="BrowserScene.brs" />
+</component>
