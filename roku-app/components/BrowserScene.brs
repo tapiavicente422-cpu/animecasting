@@ -4,9 +4,13 @@ sub init()
     m.timer = m.top.findNode("refreshTimer")
     m.phoneIp = ""
     m.counter = 0
+    m.requestPending = false
+
+    m.screen.observeField("loadStatus", "onFrameStatus")
     m.timer.observeField("fire", "refreshFrame")
+    m.timer.duration = 1.0
     m.timer.control = "start"
-    m.timer.duration = 0.65
+
     m.status.text = "Conectando al navegador del celular..."
     m.top.observeField("launchArgs", "onLaunchArgs")
     if m.top.launchArgs <> invalid then setPhone(m.top.launchArgs)
@@ -19,7 +23,8 @@ end sub
 sub setPhone(args as Object)
     if args <> invalid and args.DoesExist("phoneIp") then
         m.phoneIp = args.phoneIp
-        m.status.text = "Navegador del celular: " + m.phoneIp
+        m.requestPending = false
+        m.status.text = "Conectando con " + m.phoneIp + "..."
         refreshFrame()
     end if
 end sub
@@ -29,8 +34,29 @@ sub refreshFrame()
         m.status.text = "Abre Navegador Roku en el celular y pulsa CONECTAR CON ROKU."
         return
     end if
+
+    ' No cambiar la URI mientras Roku sigue descargando la imagen anterior.
+    ' Actualizarla antes cancelaba continuamente la carga del Poster.
+    if m.requestPending then return
+
     m.counter = m.counter + 1
+    m.requestPending = true
+    m.status.text = "Recibiendo imagen del celular..."
     m.screen.uri = "http://" + m.phoneIp + ":8765/frame.jpg?t=" + StrI(m.counter)
+end sub
+
+sub onFrameStatus()
+    state = m.screen.loadStatus
+
+    if state = "ready" then
+        m.requestPending = false
+        m.status.text = "Conectado: " + m.phoneIp
+    else if state = "failed" then
+        m.requestPending = false
+        m.status.text = "No se pudo cargar la imagen. Revisando conexion..."
+    else if state = "loading" then
+        m.status.text = "Cargando imagen desde " + m.phoneIp + "..."
+    end if
 end sub
 
 sub sendControl(key as String)
